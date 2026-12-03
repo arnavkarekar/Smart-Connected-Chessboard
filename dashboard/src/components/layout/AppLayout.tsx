@@ -63,19 +63,19 @@ function LinkStatus() {
  * and "busy" is exactly when it is needed. The board drops the magnet the
  * instant it arrives rather than decelerating with a piece in tow.
  */
-function EmergencyStop() {
+function EmergencyStop({ className }: { className?: string }) {
   const { abort, device } = useBoard()
   return (
     <Tooltip content="Stop the gantry now and drop the magnet">
       <Button
         variant="destructive"
         size="sm"
-        className="gap-1.5 font-semibold"
+        className={cn('gap-1.5 font-semibold', className)}
         aria-label="Emergency stop"
         disabled={!device?.connected}
         onClick={() => void abort()}
       >
-        <OctagonX className="size-4" /> STOP
+        <OctagonX className="size-4" /> Emergency stop
       </Button>
     </Tooltip>
   )
@@ -106,6 +106,7 @@ export function AppLayout() {
               {item.label}
             </NavLink>
           ))}
+          <EmergencyStop className="mt-2 w-full justify-start gap-2.5 px-3 py-2" />
         </nav>
         <div className="mt-auto border-t border-sidebar-border p-3 text-[11px] text-muted-foreground">
           The Pi keeps the position. The board reports whether each piece
@@ -136,7 +137,7 @@ export function AppLayout() {
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <LinkStatus />
-            <EmergencyStop />
+            <EmergencyStop className="[&>svg]:size-4 md:hidden" />
             <ThemeToggle />
           </div>
         </header>

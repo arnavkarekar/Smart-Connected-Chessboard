@@ -77,6 +77,7 @@ interface BoardContextValue {
   gotoSquare: (square: string) => Promise<void>
   gotoPoint: (x: number, y: number) => Promise<void>
   parkHead: () => Promise<void>
+  setManual: (side: 'white' | 'black' | null) => Promise<void>
   movePiece: (from: string, to: string) => Promise<boolean>
   calibrate: (body: {
     a1_center_x_mm?: number
@@ -365,6 +366,17 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       },
       gotoPoint: async (x, y) => {
         await guard('Could not move there', () => api.gotoPoint(x, y))
+      },
+      setManual: async (side) => {
+        const body = await guard('Could not change manual mode',
+          () => api.setManual(side))
+        if (!body) return
+        toast.success(
+          side
+            ? `Manual mode: you move ${side}`
+            : 'Manual mode off — the gantry moves both sides',
+        )
+        await refresh()
       },
       parkHead: async () => {
         const body = await guard('Could not park the head', () => api.park())

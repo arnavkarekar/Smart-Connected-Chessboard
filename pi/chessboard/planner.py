@@ -213,14 +213,27 @@ class Planner:
         head_mm: tuple[float, float] | None = None,
         graveyard_used: dict[Cell, Piece] | None = None,
         san: str = "",
+        hand_side: Color | None = None,
     ) -> MovePlan:
-        """Plan ``move`` against the position ``state`` (before the move)."""
+        """Plan ``move`` against the position ``state`` (before the move).
+
+        ``hand_side`` is manual mode: the colour a human moves by hand. Those
+        pieces have magnets in them like any other, so the head must not pass
+        under them -- it would drag them -- and it must never pick one up. They
+        become cells the route has to go around rather than through, and a
+        capture asks for the piece to be lifted off by hand.
+        """
         occ: dict[Cell, Piece] = self.occupancy(state)
         occ.update(graveyard_used or {})
+        untouchable = frozenset(
+            cell for cell, piece in occ.items()
+            if hand_side is not None and piece.color is hand_side
+        )
         ctx = _Context(
             planner=self,
             occ=occ,
             head=head_mm or self.bmap.board_center(),
+            untouchable=untouchable,
         )
 
         src = square_cell(move.from_square)
@@ -245,13 +258,40 @@ class Planner:
                 raise PlanError(
                     f"expected a piece on {victim_cell.label()} to capture"
                 )
-            slot = ctx.free_graveyard_slot(victim.color)
-            ctx.transfer(
-                plan, victim_cell, slot, victim,
-                kind="capture",
-                label=f"capture {PIECE_LETTER[victim.type]}{victim_cell.label()}"
-                      f" -> graveyard {slot.label()}",
-            )
+            if hand_side is not None and victim.color is hand_side:
+                # The gantry does not touch this side's pieces, so the capture
+                # is a request rather than a movement. It leaves the board in
+                # your hand, not on the graveyard ring, so nothing records it
+                # there either.
+                name = f"{victim.color.name.lower()} {victim.type.name.lower()}"
+                plan.steps.append(PlanStep(
+                    kind="manual",
+                    label=f"take the {name} off {victim_cell.label()} by hand",
+                    prompt=(
+                        f"{san or label} captures the {name} on "
+                        f"{victim_cell.label()}. Lift it off the board, then "
+                        "confirm."
+                    ),
+                    from_cell=victim_cell,
+                ))
+                plan.notes.append(
+                    f"Manual mode: take the {name} off {victim_cell.label()} "
+                    "yourself; the gantry will not touch it."
+                )
+                # It is off the board from here on, so the mover can land there
+                # and routes may cross the square.
+                del ctx.occ[victim_cell]
+                ctx.untouchable = ctx.untouchable - {victim_cell}
+                victim_cell = None
+            else:
+                slot = ctx.free_graveyard_slot(victim.color)
+                ctx.transfer(
+                    plan, victim_cell, slot, victim,
+                    kind="capture",
+                    label=f"capture "
+                          f"{PIECE_LETTER[victim.type]}{victim_cell.label()}"
+                          f" -> graveyard {slot.label()}",
+                )
 
         # 2. Castling moves the rook first. The rook's rank is guaranteed clear
         #    by the castling rules, and getting it home before the king means
@@ -307,6 +347,9 @@ class _Context:
     planner: Planner
     occ: dict[Cell, Piece]
     head: tuple[float, float]
+    #: Cells the gantry may not pass under or touch, because a human owns the
+    #: pieces standing on them. Set in manual mode.
+    untouchable: frozenset[Cell] = frozenset()
     carry_mm: float = 0.0
     travel_mm: float = 0.0
     seconds: float = 0.0
@@ -405,7 +448,7 @@ class _Context:
 
         route = plan_route(
             self.bmap, src, dst, set(self.occ), self.cfg.routing,
-            allow_margin=allow_margin,
+            allow_margin=allow_margin, forbidden=self.untouchable,
         )
         if route is None:
             raise PlanError(
@@ -453,7 +496,7 @@ class _Context:
             # Re-route now that the way is clear, so the carried leg is exact.
             route = plan_route(
                 self.bmap, src, dst, set(self.occ), self.cfg.routing,
-                allow_margin=allow_margin,
+                allow_margin=allow_margin, forbidden=self.untouchable,
             )
             if route is None or not route.is_clear:
                 raise PlanError(
@@ -528,7 +571,7 @@ class _Context:
             )
             out = plan_route(
                 self.bmap, blocker, cell, occupied, self.cfg.routing,
-                allow_margin=margin_ok,
+                allow_margin=margin_ok, forbidden=self.untouchable,
             )
             if out is None or not out.is_clear:
                 continue
@@ -537,7 +580,7 @@ class _Context:
             later = (occupied - {blocker, src}) | {cell, dst}
             back = plan_route(
                 self.bmap, cell, blocker, later, self.cfg.routing,
-                allow_margin=margin_ok,
+                allow_margin=margin_ok, forbidden=self.untouchable,
             )
             if back is None or not back.is_clear:
                 continue

@@ -25,7 +25,7 @@ import math
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 
 from chessboard import protocol
 from chessboard.config import Config, Geometry
+from chess_tracker.types import Color
 from chessboard.geometry import BoardMap, Cell, describe as describe_geometry
 from chessboard.link import BoardError, BoardLink
 from chessboard.planner import Planner
@@ -100,6 +101,12 @@ class ResyncBody(BaseModel):
 
 class EngineBody(BaseModel):
     level: int = Field(ge=1, le=5)
+
+
+class ManualBody(BaseModel):
+    """Manual mode: which colour you move by hand, or null to turn it off."""
+
+    hand_side: Literal["white", "black"] | None = None
 
 
 class MovePieceBody(BaseModel):
@@ -716,6 +723,28 @@ def create_app(config: Config | None = None,
             service.session.move_piece(body.from_square, body.to_square)
         )
         return {"move": record.to_wire(), "game": service.session.state_wire()}
+
+    @app.post("/api/game/manual")
+    async def manual(body: ManualBody) -> dict[str, Any]:
+        session = service.session
+        if session.busy:
+            raise HTTPException(409, detail={
+                "code": "busy",
+                "message": "a move is running; wait for it to finish",
+            })
+        session.hand_side = (
+            None if body.hand_side is None
+            else (Color.WHITE if body.hand_side == "white" else Color.BLACK)
+        )
+        if session.hand_side is None:
+            session.log("info", "game",
+                        "manual mode off: the gantry moves both sides")
+        else:
+            session.log("warning", "game",
+                        f"manual mode: you move {body.hand_side} by hand. The "
+                        "gantry will not touch those pieces or pass under them.")
+        service.session._publish("state", state=session.state_wire())
+        return {"game": session.state_wire()}
 
     @app.post("/api/board/park")
     async def park() -> dict[str, Any]:

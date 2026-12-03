@@ -42,7 +42,7 @@ export default function Play() {
   const {
     game, device, snapshot, play, preview, previewPlan, clearPreview, activePlan,
     progress, engineMove, newGame, undo, confirmPrompt, downloadPgn, chess,
-    history, busy, status, setLevel,
+    history, busy, status, setLevel, setManual,
   } = useBoard()
   const { settings, update } = useSettings()
   const [typed, setTyped] = useState('')
@@ -317,6 +317,36 @@ export default function Play() {
               <div className="grid grid-cols-2 gap-2">
                 <SideSelect color="white" />
                 <SideSelect color="black" />
+              </div>
+
+              <div className="space-y-2 border-t pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium">Manual mode</span>
+                  {game?.hand_side && (
+                    <Badge variant="warning">you move {game.hand_side}</Badge>
+                  )}
+                </div>
+                <div className="flex gap-1.5">
+                  {([null, 'white', 'black'] as const).map((side) => (
+                    <Button
+                      key={side ?? 'off'}
+                      size="sm"
+                      variant={(game?.hand_side ?? null) === side ? 'default' : 'outline'}
+                      className="flex-1"
+                      disabled={busy}
+                      onClick={() => void setManual(side)}
+                    >
+                      {side === null ? 'Off' : `You move ${side}`}
+                    </Button>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  The gantry plays one side and leaves the other to you. It
+                  never touches your pieces — it will not carry them, will not
+                  take them off for a capture, and routes around them instead
+                  of passing underneath, because their magnets would drag them.
+                  A capture asks you to lift the piece off yourself.
+                </p>
               </div>
               <div className="space-y-1.5">
                 <Label>Engine level</Label>

@@ -7,8 +7,8 @@
  * the way is moved aside and put back, a piece already on the destination is
  * carried to the graveyard, and the head finishes under an empty tile.
  */
-import { useState } from 'react'
-import { ArrowRight, FlaskConical, ParkingSquare } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, FlaskConical, Grid3x3, ParkingSquare } from 'lucide-react'
 import { ChessBoard } from '@/components/chess/ChessBoard'
 import { GantryView } from '@/components/board/GantryView'
 import { PlanView } from '@/components/board/PlanView'
@@ -22,12 +22,33 @@ import type { MoveInput } from '@/types/game'
 
 const SQUARE = /^[a-h][1-8]$/
 
+/** One white pawn on e2 and nothing else. */
+const ONE_PAWN = '8/8/8/8/8/8/4P3/8 w - - 0 1'
+const FULL_SET = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+const START = FULL_SET.split(' ')[0]
+
 export default function Sandbox() {
-  const { game, device, busy, snapshot, activePlan, progress, movePiece, parkHead } = useBoard()
+  const {
+    game, device, busy, snapshot, activePlan, progress,
+    movePiece, parkHead, resync,
+  } = useBoard()
   const { settings } = useSettings()
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null)
+  const setUp = useRef(false)
+
+  // A fresh board gets the single pawn on its own. Only a fresh one: an
+  // untouched starting position with no moves played is the one case where
+  // replacing the position cannot throw away a game somebody is in the middle
+  // of, and quietly wiping the board would be a nasty surprise otherwise.
+  useEffect(() => {
+    if (setUp.current || !game) return
+    setUp.current = true
+    if (game.fen.split(' ')[0] === START && game.history.length === 0) {
+      void resync(ONE_PAWN)
+    }
+  }, [game, resync])
 
   const live = !!device?.connected
   const homed = !!device?.state.homed
@@ -67,7 +88,29 @@ export default function Sandbox() {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Card>
-          <CardContent className="p-4">
+          <CardContent className="space-y-3 p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void resync(ONE_PAWN)}
+              >
+                <FlaskConical /> One pawn
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void resync(FULL_SET)}
+              >
+                <Grid3x3 /> Full set
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Sets what is on the board. It does not move anything — put the
+                real pieces to match.
+              </p>
+            </div>
             <ChessBoard
               id="sandbox-board"
               fen={game?.fen ?? 'start'}

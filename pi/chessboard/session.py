@@ -81,8 +81,10 @@ class MoveRecord:
     san: str
     uci: str
     color: str
-    plan: dict[str, Any]
-    result: dict[str, Any]
+    #: None for a move made by hand in manual mode: there was no plan and the
+    #: gantry was never driven, so there is nothing to report about either.
+    plan: dict[str, Any] | None
+    result: dict[str, Any] | None
     by: Controller
     at: float = field(default_factory=time.time)
 
@@ -125,6 +127,10 @@ class GameSession:
         self._auto_task: asyncio.Task[None] | None = None
         #: Set false to plan and report moves without driving the gantry.
         self.dry_run = False
+        #: Manual mode: the colour a human moves by hand. The gantry plays the
+        #: other side and never touches this one -- not to carry it, not to
+        #: capture it, and not by passing underneath it.
+        self.hand_side: Color | None = None
 
         self.link.on_event(self._on_board_event)
         self.log("info", "session", "New game. White: human, Black: engine.")
@@ -274,6 +280,7 @@ class GameSession:
                 head_mm=(self.link.state.x, self.link.state.y),
                 graveyard_used=dict(self.graveyard),
                 san=san,
+                hand_side=self.hand_side,
             )
         except PlanError as exc:
             raise MoveRejected(
@@ -356,6 +363,15 @@ class GameSession:
         if self.busy:
             raise MoveRejected("a move is already running", code="busy")
         san = san if san is not None else to_san(move, self.game.current)
+
+        if self.hand_side is not None and move.piece.color is self.hand_side:
+            # Manual mode: this is your piece. Nothing is planned and the
+            # gantry is not driven at all -- the position moves on, and you
+            # move the piece. Planning it would be worse than useless, because
+            # the route would have to start by picking up a piece the machine
+            # is not allowed to touch.
+            return self._commit_by_hand(move, san, by=by, commit=commit)
+
         plan = self._build_plan(move, san)
 
         self.busy = True
@@ -414,6 +430,37 @@ class GameSession:
         self._publish("move", move=record.to_wire(), state=self.state_wire())
         self._announce_status()
         await self.park_head()
+        return record
+
+    def _commit_by_hand(
+        self,
+        move: Move,
+        san: str,
+        *,
+        by: Controller,
+        commit: Callable[[Move], None] | None = None,
+    ) -> MoveRecord:
+        """Record a move the human makes with their own hand."""
+        src = square_cell(move.from_square).label()
+        dst = square_cell(move.to_square).label()
+        self.log("warning", "operator",
+                 f"{san}: move it by hand, {src} to {dst}"
+                 + (f", and take the piece on {dst} off the board"
+                    if move.captured is not None else ""))
+        if commit is not None:
+            commit(move)
+        else:
+            self.game.make_move(move)
+        record = MoveRecord(
+            ply=len(self.game.move_history),
+            san=san, uci=self.uci(move),
+            color="white" if move.piece.color is Color.WHITE else "black",
+            plan=None, result=None, by=by,
+        )
+        self.history.append(record)
+        self.log("success", "board", f"{san} recorded; you moved it")
+        self._publish("move", move=record.to_wire(), state=self.state_wire())
+        self._announce_status()
         return record
 
     async def park_head(self) -> Cell | None:
@@ -685,6 +732,10 @@ class GameSession:
             ],
             "busy": self.busy,
             "dry_run": self.dry_run,
+            "hand_side": (
+                None if self.hand_side is None
+                else ("white" if self.hand_side is Color.WHITE else "black")
+            ),
             "pending_prompt": self.pending_prompt,
             "current_plan": self.current_plan.to_wire() if self.current_plan else None,
             "last_result": self.last_result.to_wire() if self.last_result else None,

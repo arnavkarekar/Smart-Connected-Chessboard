@@ -124,6 +124,7 @@ def find_route(
     *,
     blocker_penalty_mm: float | None = None,
     allow_margin: bool = False,
+    forbidden: frozenset[Cell] = frozenset(),
     max_legs: int = 4,
 ) -> Route | None:
     """Cheapest centre-line route from ``start`` to ``goal``.
@@ -144,6 +145,9 @@ def find_route(
     if start == goal:
         return Route(waypoints=[start])
 
+    if start in forbidden or goal in forbidden:
+        return None
+
     penalty = (
         routing.blocker_penalty_mm
         if blocker_penalty_mm is None
@@ -162,6 +166,11 @@ def find_route(
         64 squares unless one of its endpoints is itself a margin cell.
         """
         if not bmap.contains(cell):
+            return False
+        # Cells the head may not pass under at all. An occupied cell can be
+        # crossed, because the planner moves what is on it out of the way
+        # first; a forbidden one cannot, because nothing is going to move it.
+        if cell in forbidden:
             return False
         if cell.is_square or allow_margin:
             return True
@@ -242,6 +251,7 @@ def plan_route(
     routing: Routing,
     *,
     allow_margin: bool | None = None,
+    forbidden: frozenset[Cell] = frozenset(),
 ) -> Route | None:
     """Pick a route according to the configured strategy.
 
@@ -265,11 +275,12 @@ def plan_route(
         return find_route(
             bmap, start, goal, occupied, routing,
             blocker_penalty_mm=routing.turn_penalty_mm,
-            allow_margin=allow_margin,
+            allow_margin=allow_margin, forbidden=forbidden,
         )
 
     route = find_route(
-        bmap, start, goal, occupied, routing, allow_margin=allow_margin
+        bmap, start, goal, occupied, routing, allow_margin=allow_margin,
+        forbidden=forbidden,
     )
     if route is None:
         return None

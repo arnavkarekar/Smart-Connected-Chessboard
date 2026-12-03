@@ -522,3 +522,100 @@ def test_sandbox_refuses_a_move_to_the_same_square(client):
 def test_the_park_endpoint_puts_the_head_somewhere_free(client):
     body = client.post("/api/board/park").json()
     assert body["parked_on"] is not None
+
+
+# ---------------------------------------------------------------- manual mode
+
+
+def _manual(client, side):
+    return client.post("/api/game/manual", json={"hand_side": side})
+
+
+def test_manual_mode_does_not_drive_the_gantry_for_your_side(client):
+    """Your pieces you move yourself; the board is never told to."""
+    _manual(client, "black")
+    client.post("/api/game/move", json={"move": "e4"})     # gantry plays white
+    before = client.get("/api/state").json()["device"]["state"]
+    body = client.post("/api/game/move", json={"move": "e5"})  # you play black
+    assert body.status_code == 200, body.text
+    assert body.json()["move"]["plan"] is None
+    assert body.json()["move"]["result"] is None
+    after = client.get("/api/state").json()["device"]["state"]
+    assert (after["x"], after["y"]) == (before["x"], before["y"])
+
+
+def test_manual_mode_still_advances_the_position(client):
+    _manual(client, "black")
+    for move in ("e4", "e5", "Nf3", "Nc6"):
+        assert client.post("/api/game/move", json={"move": move}).status_code == 200
+    fen = client.get("/api/state").json()["game"]["fen"]
+    assert fen.startswith("r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R")
+
+
+def test_manual_mode_never_routes_under_your_pieces(client):
+    """Their magnets would drag them, so routes go around, never through.
+
+    Checked over every legal white move in a middlegame position, against
+    every cell each route actually crosses -- not just where it stops.
+    """
+    from chess_tracker.notation import to_san
+    from chess_tracker.rules import legal_moves
+    from chessboard.geometry import square_cell
+
+    _manual(client, "black")
+    session = client.app.state.service.session
+    for move in ("e4", "d5", "Nf3", "Nc6", "Bb5", "Qd6", "d4", "Bg4"):
+        client.post("/api/game/move", json={"move": move})
+
+    state = session.game.current
+    occ = session.planner.occupancy(state)
+    black = {c for c, p in occ.items() if p.color.name == "BLACK"}
+    assert black, "no black pieces left to avoid"
+
+    checked = crossings = 0
+    for mv in legal_moves(state):
+        if mv.piece.color.name != "WHITE":
+            continue
+        plan = session.planner.plan(
+            state, mv, graveyard_used=dict(session.graveyard),
+            san=to_san(mv, state), hand_side=session.hand_side,
+        )
+        # A captured piece is lifted off by hand before anything moves, so its
+        # square is legitimately crossed afterwards -- it is empty by then.
+        forbidden = black - {square_cell(mv.to_square)}
+        for step in plan.steps:
+            if step.route is None:
+                continue
+            crossed = [c for leg in step.route.legs
+                       for c in leg.cells(include_start=True)]
+            for cell in crossed:
+                crossings += 1
+                assert cell not in forbidden, (
+                    f"{to_san(mv, state)}: {step.label} crosses "
+                    f"{cell.label()}, which you own"
+                )
+        checked += 1
+    assert checked > 10 and crossings > 50, (checked, crossings)
+
+
+def test_manual_mode_asks_you_to_lift_the_captured_piece(client):
+    _manual(client, "black")
+    for move in ("e4", "d5"):
+        client.post("/api/game/move", json={"move": move})
+    body = client.post("/api/game/preview", json={"move": "exd5"}).json()
+    kinds = [s["kind"] for s in body["plan"]["steps"]]
+    assert "manual" in kinds, kinds
+    assert body["plan"]["needs_operator"] is True
+    manual_step = next(s for s in body["plan"]["steps"] if s["kind"] == "manual")
+    assert "hand" in manual_step["label"]
+    # It is not carried to the graveyard: it leaves the board in your hand.
+    assert "capture" not in kinds
+
+
+def test_manual_mode_can_be_turned_off_again(client):
+    _manual(client, "black")
+    assert client.get("/api/state").json()["game"]["hand_side"] == "black"
+    _manual(client, None)
+    assert client.get("/api/state").json()["game"]["hand_side"] is None
+    body = client.post("/api/game/move", json={"move": "e4"})
+    assert body.json()["move"]["plan"] is not None

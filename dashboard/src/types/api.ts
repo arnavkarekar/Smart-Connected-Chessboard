@@ -109,6 +109,8 @@ export interface GameWire {
   graveyard: { cell: string; piece: string }[]
   busy: boolean
   dry_run: boolean
+  /** Manual mode: the colour you move by hand, or null when the gantry does both. */
+  hand_side: 'white' | 'black' | null
   pending_prompt: string | null
   current_plan: PlanWire | null
   last_result: PlanResultWire | null

@@ -7,7 +7,7 @@
  * that through to the UI instead of flattening it to "request failed".
  */
 import type {
-  CalibrationWire, CornerName, CornersResult, MoveWire, PlanWire, Snapshot,
+  CalibrationWire, CornerName, CornersResult, GameWire, MoveWire, PlanWire, Snapshot,
 } from '@/types/api'
 
 export class ApiError extends Error {
@@ -131,6 +131,10 @@ export class BoardApi {
 
   gotoSquare(square: string) {
     return this.post<unknown>('/api/board/goto-square', { square })
+  }
+
+  setManual(hand_side: 'white' | 'black' | null) {
+    return this.post<{ game: GameWire }>('/api/game/manual', { hand_side })
   }
 
   park() {
