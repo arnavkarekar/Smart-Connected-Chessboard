@@ -287,8 +287,26 @@ class GameSession:
                 f"{san} cannot be played on the board: {exc}", code="unplannable"
             ) from exc
 
+    def _refuse_if_waiting(self) -> None:
+        """Stop a new move dead while the board is waiting on a human.
+
+        A plan that needs something done by hand holds the session lock until
+        it is answered, for up to ten minutes. Without this check the next move
+        does not fail -- it waits, silently, for as long as that takes, which
+        looks exactly like the game having seized up. Far better to say what is
+        being waited for.
+        """
+        if self.pending_prompt is not None:
+            raise MoveRejected(
+                f"the board is waiting on you: {self.pending_prompt} "
+                "Confirm or cancel it, then play on.",
+                code="awaiting_operator",
+                detail={"prompt": self.pending_prompt},
+            )
+
     async def play(self, text: str, *, by: Controller = "human") -> MoveRecord:
         """Validate, plan, run on the board, and only then commit."""
+        self._refuse_if_waiting()
         async with self._lock:
             move = self.resolve(text)
             return await self._execute(move, by=by)
@@ -303,6 +321,7 @@ class GameSession:
         The tracked position is updated to match, so routing stays correct for
         whatever you do next.
         """
+        self._refuse_if_waiting()
         async with self._lock:
             try:
                 src = Square.from_name(from_name.strip().lower())
@@ -338,6 +357,7 @@ class GameSession:
         self.game = Game(state)
 
     async def play_engine_move(self) -> MoveRecord:
+        self._refuse_if_waiting()
         async with self._lock:
             state = self.game.current
             if not legal_moves(state):

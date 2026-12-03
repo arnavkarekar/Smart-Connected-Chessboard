@@ -19,13 +19,14 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { ChessBoard, type Movable } from '@/components/chess/ChessBoard'
+import { CarriedPiece } from '@/components/chess/CarriedPiece'
 import { CapturedPieces } from '@/components/chess/CapturedPieces'
 import { MoveHistory } from '@/components/chess/MoveHistory'
 import { GantryView } from '@/components/board/GantryView'
 import { PlanView } from '@/components/board/PlanView'
 import { useBoard } from '@/context/BoardContext'
 import { useSettings } from '@/context/SettingsContext'
-import { COLOR_NAME, capturedFromFen, findKingInCheck } from '@/lib/chess'
+import { COLOR_NAME, capturedFromFen, chessFromFen, findKingInCheck } from '@/lib/chess'
 import { cn } from '@/lib/utils'
 import type { MoveInput, PieceColor } from '@/types/game'
 import type { Controller } from '@/types/api'
@@ -47,6 +48,36 @@ export default function Play() {
   const { settings, update } = useSettings()
   const [typed, setTyped] = useState('')
   const [pending, setPending] = useState<string | null>(null)
+
+  /** The squares of a staged move, for the board to show it on. */
+  const pendingSquares = pending
+    ? { from: pending.slice(0, 2), to: pending.slice(2, 4) }
+    : null
+
+  /**
+   * What the board draws.
+   *
+   * A staged move is shown as already made, so the piece stays where you put
+   * it down instead of springing back to where it came from while you decide.
+   * Rejecting it drops this and the real position reappears -- which is the
+   * piece going back -- and the move itself is still not played until the
+   * board says it moved the real one.
+   */
+  const shownFen = useMemo(() => {
+    const real = game?.fen ?? 'start'
+    if (!pending || !game) return real
+    try {
+      const board = chessFromFen(game.fen)
+      board.move({
+        from: pending.slice(0, 2),
+        to: pending.slice(2, 4),
+        promotion: pending.slice(4) || undefined,
+      })
+      return board.fen()
+    } catch {
+      return real
+    }
+  }, [pending, game])
   const autoRef = useRef<string | null>(null)
 
   const orientation =
@@ -108,8 +139,10 @@ export default function Play() {
   const onBoardMove = (move: MoveInput) => {
     const text = `${move.from}${move.to}${move.promotion ?? ''}`
     void submit(text)
-    // The Pi decides; nothing is applied locally until it answers.
-    return false
+    // Staged moves are drawn where you dropped the piece, so let it stay
+    // there. Without confirmation the position is the Pi's to change, so the
+    // piece goes back until the board reports it really moved.
+    return settings.confirmMoves
   }
 
   const lastMove = history.length
@@ -173,6 +206,75 @@ export default function Play() {
 
   return (
     <PageContainer className="max-w-[1500px]">
+      {/*
+        Anything waiting on you goes here, pinned to the top of the page and
+        above everything else. Both kinds of waiting end up in the same place:
+        a move you staged, and the board asking you to do something by hand.
+        Buried further down they are easy to miss, and missing one is not a
+        small thing -- while the board waits on a prompt it holds the game, so
+        every move you try afterwards is refused until you answer it.
+      */}
+      {(game?.pending_prompt || pending) && (
+        <div className="sticky top-14 z-30 -mx-4 mb-4 px-4 md:-mx-6 md:px-6">
+          {game?.pending_prompt ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-warning bg-warning/10 p-3 shadow-lg backdrop-blur">
+              <Hand className="size-5 shrink-0 text-warning" />
+              <p className="min-w-0 flex-1 text-sm font-medium">
+                {game.pending_prompt}
+              </p>
+              <Button size="sm" onClick={() => void confirmPrompt(true)}>
+                <Check /> Done
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void confirmPrompt(false)}
+              >
+                <X /> Cancel the move
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/50 bg-primary/10 p-3 shadow-lg backdrop-blur">
+              <span className="text-sm font-medium">
+                Play <strong className="font-mono">{previewPlan?.san ?? pending}</strong>?
+              </span>
+              {previewPlan && (
+                <span className="text-xs text-muted-foreground">
+                  {previewPlan.steps.length} step
+                  {previewPlan.steps.length === 1 ? '' : 's'} · ~
+                  {Math.round(previewPlan.estimated_seconds)}s
+                </span>
+              )}
+              <div className="ml-auto flex gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={async () => {
+                    const text = pending!
+                    setPending(null)
+                    await play(text)
+                  }}
+                >
+                  <Check /> Confirm
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    // The staged position disappears with it, so the piece
+                    // goes back to where it started.
+                    setPending(null)
+                    clearPreview()
+                  }}
+                >
+                  <X /> Put it back
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="space-y-4">
           <div className="mx-auto flex w-full max-w-[min(100%,36rem)] flex-col gap-2.5">
@@ -180,18 +282,30 @@ export default function Play() {
             <div className="relative">
               <ChessBoard
                 id="live-board"
-                fen={game?.fen ?? 'start'}
+                fen={shownFen}
                 orientation={orientation}
                 movable={movable}
                 onMove={onBoardMove}
                 lastMove={lastMove}
+                pendingMove={pendingSquares}
                 checkSquare={game?.in_check ? findKingInCheck(chess) : null}
               />
+              {device && snapshot && (
+                <CarriedPiece
+                  device={device}
+                  geometry={snapshot.geometry}
+                  plan={activePlan}
+                  fen={game?.fen ?? 'start'}
+                  orientation={orientation}
+                  segment={progress?.i ?? null}
+                />
+              )}
               {game?.busy && (
-                <div className="pointer-events-none absolute inset-0 grid place-items-center rounded-[10px] bg-background/45 backdrop-blur-[1px]">
-                  <span className="flex items-center gap-2 rounded-lg bg-card px-3 py-2 text-sm font-medium shadow-lg">
-                    <Loader2 className="size-4 animate-spin" />
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center p-2">
+                  <span className="flex items-center gap-2 rounded-lg bg-card/95 px-3 py-1.5 text-xs font-medium shadow-lg ring-1 ring-border">
+                    <Loader2 className="size-3.5 animate-spin" />
                     {activePlan ? `Moving: ${activePlan.san}` : 'Board is moving'}
+                    {progress && ` · ${progress.i + 1}/${progress.n}`}
                   </span>
                 </div>
               )}
@@ -210,20 +324,6 @@ export default function Play() {
             {statusLine}
           </p>
 
-          {game?.pending_prompt && (
-            <Card className="border-warning">
-              <CardContent className="flex flex-wrap items-center gap-3 pt-5">
-                <Hand className="size-5 shrink-0 text-warning" />
-                <p className="min-w-0 flex-1 text-sm">{game.pending_prompt}</p>
-                <Button size="sm" onClick={() => void confirmPrompt(true)}>
-                  <Check /> Done
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => void confirmPrompt(false)}>
-                  <X /> Cancel the move
-                </Button>
-              </CardContent>
-            </Card>
-          )}
 
           <Card>
             <CardHeader className="pb-3">
@@ -264,44 +364,6 @@ export default function Play() {
                 until the board reports that the pieces actually moved.
               </p>
 
-              {pending && (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/5 p-2.5">
-                  <span className="text-sm">
-                    Play <strong className="font-mono">{previewPlan?.san ?? pending}</strong>?
-                  </span>
-                  {previewPlan && (
-                    <span className="text-xs text-muted-foreground">
-                      {previewPlan.steps.length} step
-                      {previewPlan.steps.length === 1 ? '' : 's'} · ~
-                      {Math.round(previewPlan.estimated_seconds)}s
-                    </span>
-                  )}
-                  <div className="ml-auto flex gap-2">
-                    <Button
-                      size="sm"
-                      disabled={busy}
-                      onClick={async () => {
-                        const text = pending
-                        setPending(null)
-                        await play(text)
-                      }}
-                    >
-                      <Check /> Confirm
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setPending(null)
-                        clearPreview()
-                      }}
-                      aria-label="Cancel"
-                    >
-                      <X />
-                    </Button>
-                  </div>
-                </div>
-              )}
             </CardContent>
           </Card>
         </div>

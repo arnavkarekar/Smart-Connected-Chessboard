@@ -122,6 +122,25 @@ and chess.js refuses to load those at all. The board falls back to drawing the
 pieces without them, so nothing crashes, but the check and legality readouts on
 the Play page mean nothing until the position is reset.
 
+## Confirming a move
+
+With **Confirm moves** on (the default), dragging a piece puts it down where
+you dropped it and asks at the top of the page. The piece stays there while you
+decide — nothing is played until you press Confirm, and **Put it back** returns
+it to where it came from. The real pieces do not move either way until the
+board reports they did.
+
+Anything else the board needs from you by hand appears in the same bar, in the
+same place. That matters more than it sounds: while the board is waiting on a
+prompt it holds the game, so every move you try afterwards is refused with
+`awaiting_operator` until you answer it. It used to simply wait, for up to ten
+minutes, which looked exactly like the game having seized up.
+
+While a move runs, the piece being carried is drawn under the magnet and
+follows the gantry across the board, engine moves included. It is driven by the
+head position the board reports, not by a guess at how far along the plan ought
+to be, so it shows where the machine actually is.
+
 ## Stopping it
 
 The red **STOP** in the header works on every page and is never disabled,

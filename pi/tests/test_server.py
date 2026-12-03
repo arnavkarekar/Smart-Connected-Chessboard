@@ -619,3 +619,27 @@ def test_manual_mode_can_be_turned_off_again(client):
     assert client.get("/api/state").json()["game"]["hand_side"] is None
     body = client.post("/api/game/move", json={"move": "e4"})
     assert body.json()["move"]["plan"] is not None
+
+
+def test_a_pending_prompt_refuses_the_next_move_instead_of_hanging(client):
+    """A move while the board waits on you must fail fast, not block.
+
+    The session lock is held for as long as the prompt goes unanswered -- up
+    to ten minutes -- so without this the next move simply waits, which looks
+    exactly like the game having seized up.
+    """
+    service = client.app.state.service
+    session = service.session
+    session.pending_prompt = "Lift the black pawn off d5, then confirm."
+    try:
+        body = client.post("/api/game/move", json={"move": "e4"})
+        assert body.status_code == 409
+        detail = body.json()["detail"]
+        assert detail["code"] == "awaiting_operator"
+        assert "d5" in detail["message"]
+        # and the sandbox is guarded the same way
+        other = client.post("/api/game/move-piece", json={"from": "e2", "to": "e4"})
+        assert other.json()["detail"]["code"] == "awaiting_operator"
+    finally:
+        session.pending_prompt = None
+    assert client.post("/api/game/move", json={"move": "e4"}).status_code == 200
