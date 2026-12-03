@@ -388,3 +388,124 @@ def test_the_graveyard_is_reachable_with_the_origin_on_a1(client):
     assert body["geometry"]["unreachable_cells"] == []
     capacity = body["geometry"]["graveyard_capacity"]
     assert capacity["white"] >= 16 and capacity["black"] >= 16
+
+
+# ------------------------------------------------------- parking between turns
+
+
+def _head_cell(client):
+    """Which cell the head is sitting on, as a square name or ring label."""
+    from chessboard.config import Config
+    from chessboard.geometry import BoardMap
+    body = client.get("/api/state").json()
+    state = body["device"]["state"]
+    service = client.app.state.service
+    bm = BoardMap(service.cfg.geometry)
+    return min(bm.cells(),
+               key=lambda c: (bm.center(c)[0] - state["x"]) ** 2
+               + (bm.center(c)[1] - state["y"]) ** 2)
+
+
+def test_the_head_parks_off_the_board_after_a_move(client):
+    client.post("/api/game/move", json={"move": "e4"})
+    cell = _head_cell(client)
+    # Off-board: one of the ring cells, so never on a square a piece can use.
+    assert cell.file < 0 or cell.file > 7 or cell.rank < 0 or cell.rank > 7, cell
+
+
+def test_the_head_never_parks_on_a_piece(client):
+    from chessboard.geometry import square_cell
+    for move in ("e4", "e5", "Nf3", "Nc6"):
+        client.post("/api/game/move", json={"move": move})
+    service = client.app.state.service
+    occupied = service.session.planner.occupancy(service.session.game.current)
+    assert _head_cell(client) not in occupied
+
+
+def test_the_head_does_not_sit_on_a1(client):
+    """a1 holds a rook and is where the origin gets set."""
+    from chessboard.geometry import square_cell
+    client.post("/api/game/move", json={"move": "d4"})
+    assert _head_cell(client) != square_cell(__import__(
+        "chess_tracker.types", fromlist=["Square"]).Square.from_name("a1"))
+
+
+def test_a_failed_park_does_not_undo_the_move(client):
+    """Parking is tidying: it must never reject a move that already happened."""
+    service = client.app.state.service
+    original = service.session.link.goto
+
+    async def explode(*args, **kwargs):
+        raise RuntimeError("link dropped while parking")
+
+    service.session.link.goto = explode
+    try:
+        body = client.post("/api/game/move", json={"move": "e4"})
+        assert body.status_code == 200
+        assert body.json()["move"]["san"] == "e4"
+        assert body.json()["game"]["side_to_move"] == "black"
+    finally:
+        service.session.link.goto = original
+
+
+# -------------------------------------------------------------- sandbox mode
+
+
+def test_sandbox_moves_a_piece_anywhere(client):
+    """No rules: a rook straight out through its own back rank's gap."""
+    body = client.post("/api/game/move-piece",
+                       json={"from": "a1", "to": "d5"})
+    assert body.status_code == 200, body.text
+    game = client.get("/api/state").json()["game"]
+    fen = game["fen"].split()[0]
+    assert fen.startswith("rnbqkbnr/pppppppp")
+    # the rook is on d5 and gone from a1
+    ranks = fen.split("/")
+    assert ranks[3] == "3R4", ranks[3]
+    assert ranks[7].startswith("1NBQKBNR"), ranks[7]
+
+
+def test_sandbox_ignores_whose_turn_it_is(client):
+    """Two white moves in a row, then a black one, all fine."""
+    assert client.post("/api/game/move-piece",
+                       json={"from": "e2", "to": "e4"}).status_code == 200
+    assert client.post("/api/game/move-piece",
+                       json={"from": "d2", "to": "d4"}).status_code == 200
+    assert client.post("/api/game/move-piece",
+                       json={"from": "e7", "to": "e5"}).status_code == 200
+
+
+def test_sandbox_takes_the_occupant_to_the_graveyard(client):
+    client.post("/api/game/move-piece", json={"from": "d1", "to": "d7"})
+    game = client.get("/api/state").json()["game"]
+    assert len(game["graveyard"]) == 1, game["graveyard"]
+
+
+def test_sandbox_moves_blockers_out_of_the_way(client):
+    """b1 to b3 has a pawn on b2 in the way; it must be parked and restored."""
+    body = client.post("/api/game/move-piece", json={"from": "a1", "to": "a4"})
+    assert body.status_code == 200, body.text
+    kinds = [s["kind"] for s in body.json()["move"]["plan"]["steps"]]
+    assert "park" in kinds and "restore" in kinds, kinds
+    # the pawn is back where it started
+    fen = client.get("/api/state").json()["game"]["fen"].split()[0]
+    assert fen.split("/")[6] == "PPPPPPPP", fen
+
+
+def test_sandbox_refuses_an_empty_square(client):
+    response = client.post("/api/game/move-piece",
+                           json={"from": "d4", "to": "d5"})
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "empty_square"
+
+
+def test_sandbox_refuses_a_move_to_the_same_square(client):
+    response = client.post("/api/game/move-piece",
+                           json={"from": "e2", "to": "e2"})
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "no_move"
+
+
+def test_the_park_endpoint_puts_the_head_somewhere_free(client):
+    body = client.post("/api/board/park").json()
+    assert body["parked_on"] is not None

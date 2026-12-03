@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { CalibrationCard } from '@/components/board/CalibrationCard'
 import { ConnectionCard } from '@/components/board/ConnectionCard'
+import { SandboxCard } from '@/components/board/SandboxCard'
 import { GantryView } from '@/components/board/GantryView'
 import { JogPad } from '@/components/board/JogPad'
 import { LogFeed } from '@/components/board/LogFeed'
@@ -112,6 +113,8 @@ export default function Board() {
 
         <div className="space-y-5">
           <CalibrationCard />
+
+          <SandboxCard />
 
           <Card>
             <CardHeader className="pb-3">

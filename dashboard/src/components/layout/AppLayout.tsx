@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { Crown, Loader2, Wifi, WifiOff } from 'lucide-react'
+import { Crown, Loader2, OctagonX, Wifi, WifiOff } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useBoard } from '@/context/BoardContext'
@@ -50,6 +51,33 @@ function LinkStatus() {
       </Tooltip>
       {game?.dry_run && <Badge variant="warning">dry run</Badge>}
     </div>
+  )
+}
+
+/**
+ * Stop everything, from any page.
+ *
+ * Deliberately never disabled -- not while a move is running, not while the
+ * dashboard thinks it is busy, not while the link is reconnecting. A stop
+ * button you cannot press when something is going wrong is not a stop button,
+ * and "busy" is exactly when it is needed. The board drops the magnet the
+ * instant it arrives rather than decelerating with a piece in tow.
+ */
+function EmergencyStop() {
+  const { abort, device } = useBoard()
+  return (
+    <Tooltip content="Stop the gantry now and drop the magnet">
+      <Button
+        variant="destructive"
+        size="sm"
+        className="gap-1.5 font-semibold"
+        aria-label="Emergency stop"
+        disabled={!device?.connected}
+        onClick={() => void abort()}
+      >
+        <OctagonX className="size-4" /> STOP
+      </Button>
+    </Tooltip>
   )
 }
 
@@ -108,6 +136,7 @@ export function AppLayout() {
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <LinkStatus />
+            <EmergencyStop />
             <ThemeToggle />
           </div>
         </header>

@@ -366,7 +366,10 @@ class _Context:
 
     def _emit_release(self, step: PlanStep, cell: Cell) -> None:
         motion = self.cfg.motion
-        rx, ry = self.bmap.retreat_offset(cell)
+        # Everything except the piece being set down right here: the head has
+        # to come off it without landing on one of its neighbours.
+        around = {c for c in self.occ if c != cell}
+        rx, ry = self.bmap.retreat_offset(cell, around)
         cx, cy = self.bmap.center(cell)
         self.seconds += motion.release_settle_ms / 1000.0
         retreat = math.hypot(rx, ry)

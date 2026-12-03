@@ -99,6 +99,31 @@ cd dashboard && npm run dev     # → http://localhost:5173
    * a **rotated plate** — square it up on the frame;
    * **corners that do not sit on one grid** — one was not over its centre.
 
+## Sandbox
+
+Move any piece to any square, rules ignored — for trying the mechanism out
+rather than playing. It is the **Sandbox** card on the Board page, or:
+
+```bash
+curl -X POST localhost:8000/api/game/move-piece \
+     -H 'content-type: application/json' -d '{"from": "a1", "to": "d5"}'
+```
+
+Either colour, as many times in a row as you like, no turn order and no
+legality. Everything physical still applies: the route runs down the centre
+lines, anything in the way is parked and put back, and a piece already on the
+destination goes to the graveyard the same as a capture. The tracked position
+is updated to match, so routing stays correct for whatever you do next. It is
+not a game, so no history is kept and there is nothing to undo or export.
+
+## Stopping it
+
+The red **STOP** in the header works on every page and is never disabled,
+including while a move is running — which is exactly when it is needed. The
+board drops the magnet the instant it arrives rather than decelerating with a
+piece in tow, so expect the piece to be left where it fell and the position to
+need a **resync**.
+
 ## Command line
 
 Useful without a browser, and the fastest way to check a plan:
@@ -148,7 +173,7 @@ dashboard/src/
 ## Tests
 
 ```bash
-cd pi && python -m pytest        # 127 tests
+cd pi && python -m pytest        # 141 tests
 cd dashboard && npm run typecheck
 arduino-cli compile --fqbn esp32:esp32:esp32s3 --warnings all firmware/chessboard_fw
 ```

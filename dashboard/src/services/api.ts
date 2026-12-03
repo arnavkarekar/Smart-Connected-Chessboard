@@ -133,6 +133,14 @@ export class BoardApi {
     return this.post<unknown>('/api/board/goto-square', { square })
   }
 
+  park() {
+    return this.post<{ parked_on: string | null }>('/api/board/park')
+  }
+
+  movePiece(from: string, to: string) {
+    return this.post<{ move: MoveWire }>('/api/game/move-piece', { from, to })
+  }
+
   gotoPoint(x: number, y: number, speed: 'carry' | 'travel' = 'travel') {
     return this.post<unknown>('/api/board/goto', { x, y, speed })
   }

@@ -15,6 +15,7 @@ purpose.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -285,6 +286,50 @@ class GameSession:
             move = self.resolve(text)
             return await self._execute(move, by=by)
 
+    async def move_piece(self, from_name: str, to_name: str) -> MoveRecord:
+        """Sandbox: move whatever stands on one square to another.
+
+        No legality, no turn order, no engine -- for trying the mechanism out
+        rather than playing. Everything physical still applies: the route runs
+        down the centre lines, anything in the way is moved aside and put back,
+        and a piece already on the destination is taken to the graveyard first.
+        The tracked position is updated to match, so routing stays correct for
+        whatever you do next.
+        """
+        async with self._lock:
+            try:
+                src = Square.from_name(from_name.strip().lower())
+                dst = Square.from_name(to_name.strip().lower())
+            except ValueError as exc:
+                raise MoveRejected(str(exc), code="bad_square") from exc
+            if src == dst:
+                raise MoveRejected("that is the square it is already on",
+                                   code="no_move")
+
+            board = self.game.current.board
+            piece = board.get_piece(src)
+            if piece is None:
+                raise MoveRejected(f"there is no piece on {from_name}",
+                                   code="empty_square")
+            victim = board.get_piece(dst)
+
+            move = Move(from_square=src, to_square=dst, piece=piece,
+                        captured=victim)
+            label = (f"{PIECE_CHARS[(piece.color, piece.type)]}"
+                     f"{from_name}-{to_name}")
+            return await self._execute(move, by="human", san=label,
+                                       commit=self._commit_free)
+
+    def _commit_free(self, move: Move) -> None:
+        """Apply a sandbox move to the board without consulting the rules."""
+        board = self.game.current.board.copy()
+        board.set_piece(move.from_square, None)
+        board.set_piece(move.to_square, move.piece)
+        state = dataclasses.replace(self.game.current, board=board)
+        # A fresh Game: the move history of a position reached by hand is not
+        # a game, and offering to undo or export it as one would be a lie.
+        self.game = Game(state)
+
     async def play_engine_move(self) -> MoveRecord:
         async with self._lock:
             state = self.game.current
@@ -300,10 +345,17 @@ class GameSession:
             self._publish("engine", engine=picked.to_wire())
             return await self._execute(picked.move, by="engine")
 
-    async def _execute(self, move: Move, *, by: Controller) -> MoveRecord:
+    async def _execute(
+        self,
+        move: Move,
+        *,
+        by: Controller,
+        san: str | None = None,
+        commit: Callable[[Move], None] | None = None,
+    ) -> MoveRecord:
         if self.busy:
             raise MoveRejected("a move is already running", code="busy")
-        san = to_san(move, self.game.current)
+        san = san if san is not None else to_san(move, self.game.current)
         plan = self._build_plan(move, san)
 
         self.busy = True
@@ -346,7 +398,10 @@ class GameSession:
 
         # The pieces moved, so now the game may advance.
         self._commit_graveyard(plan)
-        self.game.make_move(move)
+        if commit is not None:
+            commit(move)
+        else:
+            self.game.make_move(move)
         record = MoveRecord(
             ply=len(self.game.move_history),
             san=san, uci=self.uci(move),
@@ -358,7 +413,42 @@ class GameSession:
         self.log("success", "board", f"{san} done ({result.summary})")
         self._publish("move", move=record.to_wire(), state=self.state_wire())
         self._announce_status()
+        await self.park_head()
         return record
+
+    async def park_head(self) -> Cell | None:
+        """Leave the head on an empty cell between moves.
+
+        Deliberately *after* the move is committed, and deliberately unable to
+        fail it. The pieces have already been moved by the time this runs, so
+        a park that cannot complete -- the board busy, the link dropped -- must
+        not turn a move that physically happened into a rejected one. It is
+        tidying, not part of the move.
+        """
+        if self.dry_run or not self.link.connected:
+            return None
+        occ = self.planner.occupancy(self.game.current)
+        occ.update(self.graveyard)
+        head = None
+        state = self.link.state
+        if state is not None:
+            head = (state.x, state.y)
+        cell = self.planner.bmap.rest_cell(occ, near=head)
+        if cell is None:
+            self.log("warning", "board", "nowhere free to park the head")
+            return None
+        x, y = self.planner.bmap.center(cell)
+        try:
+            result = await self.link.goto(x, y, "travel")
+        except Exception as exc:
+            self.log("warning", "board", f"could not park the head: {exc}")
+            return None
+        if not result.ok:
+            self.log("warning", "board",
+                     f"could not park the head: {result.summary}")
+            return None
+        self.log("info", "board", f"head parked on {cell.label()}")
+        return cell
 
     def _commit_graveyard(self, plan: MovePlan) -> None:
         """Mirror the plan's off-board traffic into the graveyard map."""

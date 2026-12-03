@@ -114,3 +114,62 @@ def test_describe_reports_the_setup(cfg):
     assert info["square_mm"] == 40.0
     assert info["unreachable_cells"] == []
     assert info["diagonal_clearance_mm"] > 0
+
+
+# ------------------------------------------------- retreating clear of pieces
+
+
+def _neighbour_landed_on(bm, cell, offset):
+    """Which cell the magnet ends up over after retreating by offset."""
+    cx, cy = bm.center(cell)
+    tx, ty = cx + offset[0], cy + offset[1]
+    best = None
+    for candidate in bm.cells():
+        px, py = bm.center(candidate)
+        d = (px - tx) ** 2 + (py - ty) ** 2
+        if best is None or d < best[0]:
+            best = (d, candidate)
+    return best[1]
+
+
+def test_a_retreat_does_not_park_on_a_neighbouring_piece(cfg):
+    """The magnet must not end up sitting on another piece."""
+    bm = BoardMap(cfg.geometry)
+    cell = Cell.from_square_name("d4")
+    # Crowd every square around d4 except one, and check it picks that one.
+    free = Cell.from_square_name("c5")
+    crowd = {
+        Cell(cell.file + dx, cell.rank + dy)
+        for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+        if not (dx == 0 and dy == 0)
+    } - {free}
+    offset = bm.retreat_offset(cell, crowd)
+    assert _neighbour_landed_on(bm, cell, offset) == free
+
+
+def test_a_retreat_still_heads_outward_when_nothing_is_near(cfg):
+    """With the board empty it behaves as it always did: away from the middle."""
+    bm = BoardMap(cfg.geometry)
+    for name in ("a1", "h1", "a8", "h8"):
+        cell = Cell.from_square_name(name)
+        cx, cy = bm.center(cell)
+        bx, by = bm.board_center()
+        rx, ry = bm.retreat_offset(cell, set())
+        # The retreat must increase the distance from the board centre.
+        before = (cx - bx) ** 2 + (cy - by) ** 2
+        after = (cx + rx - bx) ** 2 + (cy + ry - by) ** 2
+        assert after > before, name
+
+
+def test_a_retreat_from_a_fully_surrounded_piece_still_happens(cfg):
+    """Boxed in on all eight sides, it must still get off the piece."""
+    bm = BoardMap(cfg.geometry)
+    cell = Cell.from_square_name("d4")
+    crowd = {
+        Cell(cell.file + dx, cell.rank + dy)
+        for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+        if not (dx == 0 and dy == 0)
+    }
+    rx, ry = bm.retreat_offset(cell, crowd)
+    assert (rx, ry) != (0.0, 0.0)
+    assert bm.in_envelope(*[a + b for a, b in zip(bm.center(cell), (rx, ry))])

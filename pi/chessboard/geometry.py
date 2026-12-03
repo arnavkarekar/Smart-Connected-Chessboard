@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Iterator
+from typing import Collection, Iterator
 
 from chessboard.config import Geometry
 
@@ -129,39 +129,94 @@ class BoardMap:
 
     # -------------------------------------------------------------- retreats
 
-    def retreat_offset(self, cell: Cell) -> tuple[float, float]:
-        """Where to run after releasing a piece: outward, away from the centre.
+    def retreat_offset(
+        self, cell: Cell, occupied: Collection[Cell] = (),
+    ) -> tuple[float, float]:
+        """Where to run after releasing a piece: clear of everything near it.
 
-        The head carries nothing at this point, so the only requirement is that
-        it gets clear of the piece it just set down and stays inside the
-        envelope. The direction is the outward diagonal from the board centre,
-        snapped to one of the eight grid directions so the head ends on or
-        beside a cell centre rather than at an arbitrary angle.
+        The head carries nothing at this point, but the magnet is directly
+        over the piece it has just set down, and it has to get off it without
+        parking on top of one of its neighbours. A retreat is one square long,
+        so whichever of the eight directions it takes lands the magnet on the
+        neighbouring cell -- and if a piece is standing there, the magnet
+        arrives on top of it and can drag it when the next move starts.
+
+        So the direction is chosen by what is actually around the piece:
+        empty neighbours first, and among those the one pointing furthest from
+        the middle of the board, which keeps the head out of the busy part and
+        matches what it used to do when nothing was in the way.
         """
         cx, cy = self.center(cell)
         bx, by = self.board_center()
         dx, dy = cx - bx, cy - by
         if abs(dx) < 1e-9 and abs(dy) < 1e-9:
             dx, dy = 0.0, -1.0  # dead centre: just head for the near edge
+        outward = math.hypot(dx, dy)
+        ox_hat, oy_hat = (dx / outward, dy / outward) if outward else (0.0, -1.0)
 
-        # Snap to the nearest of the eight grid directions, then make it a
-        # unit vector so a diagonal retreat covers the same distance as an
-        # orthogonal one.
-        octant = round(math.atan2(dy, dx) / (math.pi / 4)) % 8
-        ux, uy = _OCTANTS[octant]
-        norm = math.hypot(ux, uy)
-        ux, uy = ux / norm, uy / norm
+        taken = set(occupied)
+        candidates: list[tuple[int, float, float, float]] = []
+        for step_x, step_y in _OCTANTS:
+            norm = math.hypot(step_x, step_y)
+            ux, uy = step_x / norm, step_y / norm
+            # One square along this direction is where the magnet ends up.
+            neighbour = Cell(cell.file + step_x, cell.rank + step_y)
+            for scale in (1.0, 0.75, 0.5):
+                rx = ux * self.geo.retreat_scale_mm * scale
+                ry = uy * self.geo.retreat_scale_mm * scale
+                if self.in_envelope(cx + rx, cy + ry):
+                    break
+            else:
+                continue
+            clear = 0 if neighbour in taken else 1
+            # Ties go to the most outward direction, as before.
+            alignment = ux * ox_hat + uy * oy_hat
+            candidates.append((clear, alignment, rx, ry))
 
-        for scale in (1.0, 0.75, 0.5, 0.25):
-            ox = ux * self.geo.retreat_scale_mm * scale
-            oy = uy * self.geo.retreat_scale_mm * scale
-            if self.in_envelope(cx + ox, cy + oy):
-                return (round(ox, 3), round(oy, 3))
+        if candidates:
+            _, _, rx, ry = max(candidates, key=lambda c: (c[0], c[1]))
+            return (round(rx, 3), round(ry, 3))
 
-        # Fully boxed in: retreat toward the centre instead of not at all.
-        tx, ty = self.clamp(cx - ux * self.geo.square_mm * 0.5,
-                            cy - uy * self.geo.square_mm * 0.5)
+        # Fully boxed in by the envelope: retreat inward rather than not at all.
+        tx, ty = self.clamp(cx - ox_hat * self.geo.square_mm * 0.5,
+                            cy - oy_hat * self.geo.square_mm * 0.5)
         return (round(tx - cx, 3), round(ty - cy, 3))
+
+
+    # ----------------------------------------------------------- resting
+
+    def rest_cell(
+        self,
+        occupied: Collection[Cell] = (),
+        near: tuple[float, float] | None = None,
+    ) -> Cell | None:
+        """An empty cell to leave the head on between moves.
+
+        The head has to wait somewhere, and waiting on an occupied square is
+        the one choice with consequences: the magnet sits over a piece, and if
+        it is energised by accident -- or the next move starts with a diagonal
+        that clips it -- that piece moves when nobody asked it to. a1 is the
+        worst of them, because that is where the origin is set and where a
+        rook stands at the start of a game.
+
+        The off-board ring is preferred over an empty square: it is never part
+        of the playing area, so it stays clear however the game goes. The ring
+        doubles as the graveyard, but it has 36 cells against at most 30
+        captured pieces, so some of it is always free.
+        """
+        taken = set(occupied)
+        here = near if near is not None else self.board_center()
+
+        def nearest(cells: list[Cell]) -> Cell | None:
+            free = [
+                c for c in cells
+                if c not in taken and self.in_envelope(*self.center(c))
+            ]
+            if not free:
+                return None
+            return min(free, key=lambda c: math.dist(self.center(c), here))
+
+        return nearest(margin_ring(self.geo)) or nearest(list(self.cells()))
 
 
 def margin_ring(geo: Geometry) -> list[Cell]:

@@ -109,10 +109,35 @@ segment cannot throw a piece off the board.
 ### Releasing
 
 A `release` segment is: magnet off → settle 150 ms → **retreat at travel speed,
-away from the board centre**. The Pi computes the retreat vector per square: the
-outward direction from the board centre, snapped to one of the eight grid
-directions, one square long, clamped to the envelope. For a1 that is
-(−28.3, −28.3); for e1, (0, −40).
+clear of everything around the piece**. The retreat is one square long, so
+whichever of the eight directions it takes, the magnet ends up over the
+neighbouring cell — and if a piece is standing there, the magnet arrives on top
+of it and can drag it when the next move starts.
+
+So the direction is chosen from what is actually around the square: empty
+neighbours first, and among those the one pointing furthest from the middle of
+the board. With nothing nearby that is the plain outward diagonal it has always
+been — (−28.3, −28.3) from a1, (0, −40) from e1 — but in a crowded corner it
+takes the one gap that is left. Boxed in on all eight sides it still retreats,
+because getting off the piece matters more than where it goes.
+
+### Waiting between moves
+
+Once a move is committed the head is sent to a free cell on the off-board ring.
+Waiting on an occupied square is the one choice with consequences: the magnet
+sits over a piece, and if it is energised by accident — or the next move opens
+with a diagonal that clips it — that piece moves when nobody asked it to. a1 is
+the worst of them, being both where the origin is set and where a rook stands.
+
+The ring is preferred over an empty square because it is never part of the
+playing area, so it stays clear however the game goes. It doubles as the
+graveyard, but it has 36 cells against at most 30 captured pieces, so some of it
+is always free.
+
+Parking happens **after** the move is committed and cannot fail it. The pieces
+have already moved by the time it runs, so a park that cannot complete — board
+busy, link dropped — must not turn a move that physically happened into a
+rejected one. It is tidying, not part of the move.
 
 ## CoreXY
 

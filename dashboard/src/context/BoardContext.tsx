@@ -76,6 +76,8 @@ interface BoardContextValue {
   jog: (dx: number, dy: number) => Promise<void>
   gotoSquare: (square: string) => Promise<void>
   gotoPoint: (x: number, y: number) => Promise<void>
+  parkHead: () => Promise<void>
+  movePiece: (from: string, to: string) => Promise<boolean>
   calibrate: (body: {
     a1_center_x_mm?: number
     a1_center_y_mm?: number
@@ -363,6 +365,22 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       },
       gotoPoint: async (x, y) => {
         await guard('Could not move there', () => api.gotoPoint(x, y))
+      },
+      parkHead: async () => {
+        const body = await guard('Could not park the head', () => api.park())
+        if (body?.parked_on) {
+          toast.success(`Head parked on ${body.parked_on}`)
+        }
+      },
+      movePiece: async (from, to) => {
+        const body = await guard('That piece did not move',
+          () => api.movePiece(from, to))
+        if (!body) return false
+        toast.success(`${from} → ${to}`, {
+          description: body.move.result.summary,
+        })
+        await refresh()
+        return true
       },
       calibrateCorners: async (corners) => {
         const result = await guard('Could not calibrate from those corners',

@@ -102,6 +102,15 @@ class EngineBody(BaseModel):
     level: int = Field(ge=1, le=5)
 
 
+class MovePieceBody(BaseModel):
+    """Sandbox: pick a piece up here and put it down there."""
+
+    from_square: str = Field(min_length=2, max_length=2, alias="from")
+    to_square: str = Field(min_length=2, max_length=2, alias="to")
+
+    model_config = {"populate_by_name": True}
+
+
 class CalibrationBody(BaseModel):
     """The three numbers you can calibrate without reflashing the firmware.
 
@@ -700,6 +709,19 @@ def create_app(config: Config | None = None,
     async def move(body: MoveBody) -> dict[str, Any]:
         record = await awrap(service.session.play(body.move))
         return {"move": record.to_wire(), "game": service.session.state_wire()}
+
+    @app.post("/api/game/move-piece")
+    async def move_piece(body: MovePieceBody) -> dict[str, Any]:
+        record = await awrap(
+            service.session.move_piece(body.from_square, body.to_square)
+        )
+        return {"move": record.to_wire(), "game": service.session.state_wire()}
+
+    @app.post("/api/board/park")
+    async def park() -> dict[str, Any]:
+        cell = await awrap(service.session.park_head())
+        return {"parked_on": cell.label() if cell else None,
+                "device": service.session.device_wire()}
 
     @app.post("/api/game/preview")
     async def preview(body: MoveBody) -> dict[str, Any]:
