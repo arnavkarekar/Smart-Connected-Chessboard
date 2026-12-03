@@ -22,12 +22,29 @@ def test_bad_square_names_rejected(bad):
 
 
 def test_cell_centres_match_the_laser_file(cfg):
-    """a1 at 82 mm, 40 mm pitch, h8 at 362 mm -- from Chessboard.svg."""
+    """a1 is the origin; 40 mm pitch and h8 at 280 mm -- from Chessboard.svg.
+
+    The pitch and the span are what the laser file fixes. Where the whole grid
+    sits is fixed by the operator, who sets the origin on a1 itself, so a1 is
+    (0, 0) until calibration measures otherwise.
+    """
     bm = BoardMap(cfg.geometry)
-    assert bm.center(Cell.from_square_name("a1")) == (82.0, 82.0)
-    assert bm.center(Cell.from_square_name("h8")) == (362.0, 362.0)
-    assert bm.center(Cell.from_square_name("b1")) == (122.0, 82.0)
-    assert bm.board_center() == (222.0, 222.0)
+    assert bm.center(Cell.from_square_name("a1")) == (0.0, 0.0)
+    assert bm.center(Cell.from_square_name("h8")) == (280.0, 280.0)
+    assert bm.center(Cell.from_square_name("b1")) == (40.0, 0.0)
+    assert bm.board_center() == (140.0, 140.0)
+
+
+def test_the_off_board_ring_is_reachable_below_the_origin(cfg):
+    """The ring sits at -40 mm, so the envelope has to go negative.
+
+    This is the constraint that comes with putting the origin on a1 rather
+    than on a corner of the frame: a floor of zero would silently put the
+    whole graveyard out of reach.
+    """
+    geo = cfg.geometry
+    assert geo.x_min_mm <= -geo.square_mm
+    assert BoardMap(geo).unreachable() == []
 
 
 def test_margin_ring_cells_are_off_board_and_reachable(cfg):

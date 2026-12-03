@@ -89,8 +89,9 @@ def test_board_controls(client):
     body = client.post("/api/board/goto-square",
                        json={"square": "e4"}).json()
     assert body["result"]["ok"]
-    assert body["device"]["state"]["x"] == pytest.approx(242.0, abs=0.5)
-    assert body["device"]["state"]["y"] == pytest.approx(202.0, abs=0.5)
+    # e4 is 4 files and 3 ranks from a1, which is the origin.
+    assert body["device"]["state"]["x"] == pytest.approx(160.0, abs=0.5)
+    assert body["device"]["state"]["y"] == pytest.approx(120.0, abs=0.5)
     assert client.post("/api/board/jog",
                        json={"dx": 10.0, "dy": 0.0}).json()["result"]["ok"]
     assert client.post("/api/board/abort").status_code == 200
@@ -179,12 +180,12 @@ def cal_client(fast_cfg, tmp_path):
 
 def test_calibration_reports_the_current_numbers(cal_client):
     body = cal_client.get("/api/calibration").json()
-    assert body["a1_center_x_mm"] == 82.0
-    assert body["a1_center_y_mm"] == 82.0
+    assert body["a1_center_x_mm"] == 0.0
+    assert body["a1_center_y_mm"] == 0.0
     assert body["piece_diameter_mm"] == 22.0
     # 40 / sqrt(2) - 22
     assert body["diagonal_clearance_mm"] == 6.28
-    assert body["h8_center_mm"] == [362.0, 362.0]
+    assert body["h8_center_mm"] == [280.0, 280.0]
     assert body["steps_per_mm"] == 80.0
     assert body["config_exists"] is False
 
@@ -340,7 +341,7 @@ def test_corners_can_be_previewed_without_applying(cal_client):
     assert body["applied"] is False and body["saved_to"] is None
     assert body["fit"]["a1_center_x_mm"] == 90.0
     # nothing moved
-    assert body["calibration"]["a1_center_x_mm"] == 82.0
+    assert body["calibration"]["a1_center_x_mm"] == 0.0
 
 
 def test_corner_calibration_persists_the_pitch(cal_client, tmp_path):
@@ -369,3 +370,21 @@ def test_a_correct_pitch_raises_no_scale_warning(cal_client):
     body = cal_client.post("/api/calibration/corners",
                            json=_square(82.0, 82.0, pitch=40.0)).json()
     assert body["warnings"] == []
+
+
+def test_motors_can_be_released_for_setting_the_origin(client):
+    """Step one of calibration: motors off, slide the head onto a1 by hand."""
+    assert client.post("/api/board/release").status_code == 200
+    assert client.post("/api/board/set-origin").status_code == 200
+    body = client.get("/api/state").json()
+    assert body["device"]["state"]["homed"] is True
+    assert body["device"]["state"]["x"] == 0.0
+    assert body["device"]["state"]["y"] == 0.0
+
+
+def test_the_graveyard_is_reachable_with_the_origin_on_a1(client):
+    """The whole point of the negative envelope: captures have somewhere to go."""
+    body = client.get("/api/state").json()
+    assert body["geometry"]["unreachable_cells"] == []
+    capacity = body["geometry"]["graveyard_capacity"]
+    assert capacity["white"] >= 16 and capacity["black"] >= 16

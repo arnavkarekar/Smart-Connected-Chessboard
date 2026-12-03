@@ -71,6 +71,7 @@ interface BoardContextValue {
   connectBoard: (body: { host?: string; port?: number; simulate?: boolean; time_scale?: number }) => Promise<void>
   disconnectBoard: () => Promise<void>
   home: () => Promise<void>
+  releaseMotors: () => Promise<void>
   setOrigin: () => Promise<void>
   jog: (dx: number, dy: number) => Promise<void>
   gotoSquare: (square: string) => Promise<void>
@@ -344,9 +345,15 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         const body = await guard('Homing failed', () => api.home())
         if (body) toast.success('Homing', { description: body.result.summary })
       },
+      releaseMotors: async () => {
+        await guard('Could not release the motors', () => api.release())
+        toast.message('Motors released', {
+          description: 'The head can be pushed by hand.',
+        })
+      },
       setOrigin: async () => {
         await guard('Could not set the origin', () => api.setOrigin())
-        toast.success('Origin set to the current position')
+        toast.success('Origin set', { description: 'This spot is now a1.' })
       },
       jog: async (dx, dy) => {
         await guard('Jog refused', () => api.jog(dx, dy))

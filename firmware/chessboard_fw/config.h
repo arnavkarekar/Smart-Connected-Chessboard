@@ -65,16 +65,34 @@ static const int PIN_ENDSTOP_Y = 38;
 
 // ----------------------------------------------------------------- geometry
 
-static const float SQUARE_MM      = 40.0f;
-static const float A1_CENTER_X_MM = 82.0f;
-static const float A1_CENTER_Y_MM = 82.0f;
+static const float SQUARE_MM = 40.0f;
 
-// Travel envelope, millimetres from the homed corner. Anything outside this is
+/*
+ * The origin is the centre of a1.
+ *
+ * You set it by releasing the motors, sliding the head onto a1 by eye and
+ * sending set_origin, so the one place the machine's zero can be put exactly
+ * is a square you can see -- not a corner of the frame, which corresponds to
+ * nothing on the plate.
+ *
+ * That puts a1 at (0, 0) and makes travel towards the home corner NEGATIVE.
+ * It has to: the off-board ring that holds captured pieces sits one square
+ * outside the board, at -40 mm, and a floor of zero would refuse every one of
+ * those cells. The numbers below come straight from the laser-cutting file --
+ * a1's centre is 82 mm in from the corner of a 444 mm plate.
+ */
+static const float A1_CENTER_X_MM = 0.0f;
+static const float A1_CENTER_Y_MM = 0.0f;
+
+static const float A1_FROM_PLATE_CORNER_MM = 82.0f;
+static const float PLATE_MM                = 444.0f;
+
+// Travel envelope, millimetres from a1's centre. Anything outside this is
 // refused before a single step is taken.
-static const float X_MIN_MM = 0.0f;
-static const float X_MAX_MM = 444.0f;
-static const float Y_MIN_MM = 0.0f;
-static const float Y_MAX_MM = 444.0f;
+static const float X_MIN_MM = -A1_FROM_PLATE_CORNER_MM;
+static const float X_MAX_MM = PLATE_MM - A1_FROM_PLATE_CORNER_MM;
+static const float Y_MIN_MM = -A1_FROM_PLATE_CORNER_MM;
+static const float Y_MAX_MM = PLATE_MM - A1_FROM_PLATE_CORNER_MM;
 
 // ------------------------------------------------------------------- motion
 

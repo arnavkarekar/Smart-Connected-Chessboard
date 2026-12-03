@@ -78,6 +78,8 @@ class Motion {
   void requestAbort();
   void setMagnet(bool on);
   void setOrigin();
+  /** Drop the drivers now, so the head can be pushed by hand. */
+  bool release();
   bool busy();
   Snapshot snapshot();
   // True if (x, y) is inside the travel envelope.

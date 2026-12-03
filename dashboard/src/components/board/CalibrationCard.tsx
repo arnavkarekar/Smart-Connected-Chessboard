@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check,
-  Crosshair, Keyboard, RotateCcw, Ruler, SlidersHorizontal,
+  Crosshair, Keyboard, RotateCcw, Ruler, SlidersHorizontal, Target, Unlock,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -35,7 +35,7 @@ const CAP_MM = 50
  * calling it that is the quickest way to get the whole fit a square out.
  */
 const CORNERS: { name: CornerName; help: string }[] = [
-  { name: 'a1', help: 'nearest home' },
+  { name: 'a1', help: 'where you set the origin' },
   { name: 'h1', help: '7 squares right of a1' },
   { name: 'a8', help: '7 squares beyond a1' },
   { name: 'h8', help: 'opposite a1' },
@@ -43,7 +43,7 @@ const CORNERS: { name: CornerName; help: string }[] = [
 
 type Captured = Partial<Record<CornerName, [number, number]>>
 
-/** Which square is which, and where home sits relative to them. */
+/** Which square is which, with a1 marked as the origin you set by hand. */
 function CornerMap({ captured, next }: { captured: Captured; next?: CornerName }) {
   const spots: { name: CornerName; cx: number; cy: number }[] = [
     { name: 'a8', cx: 30, cy: 30 },
@@ -78,20 +78,27 @@ function CornerMap({ captured, next }: { captured: Captured; next?: CornerName }
           </g>
         )
       })}
-      {/* home: off the board, diagonally out from a1 */}
-      <circle cx="7" cy="143" r="3.5" className="fill-foreground" />
-      <text x="13" y="146" style={{ fontSize: 8 }} className="fill-muted-foreground">
-        home
+      {/* a1 is the origin, so the ring of off-board cells reads negative */}
+      <text x="30" y="137" textAnchor="middle" style={{ fontSize: 7.5 }}
+        className="fill-muted-foreground">
+        origin 0,0
       </text>
-      <path d="M 9 139 L 23 123" className="stroke-muted-foreground"
-        strokeWidth="1" strokeDasharray="2 2" />
+      <text x="110" y="137" textAnchor="middle" style={{ fontSize: 7.5 }}
+        className="fill-muted-foreground">
+        +X
+      </text>
+      <text x="137" y="33" textAnchor="middle" style={{ fontSize: 7.5 }}
+        className="fill-muted-foreground">
+        +Y
+      </text>
     </svg>
   )
 }
 
 export function CalibrationCard() {
   const {
-    snapshot, device, busy, setOrigin, jog, calibrate, calibrateCorners,
+    snapshot, device, busy, releaseMotors, setOrigin, jog, gotoSquare,
+    calibrate, calibrateCorners,
   } = useBoard()
   const cal = snapshot?.calibration
   const [step, setStep] = useState(1)
@@ -196,42 +203,58 @@ export function CalibrationCard() {
         <div className="flex gap-1.5">
           {!live && <Badge variant="destructive">not connected</Badge>}
           <Badge variant={homed ? 'success' : 'destructive'}>
-            {homed ? 'home set' : 'no home'}
+            {homed ? 'origin set' : 'no origin'}
           </Badge>
         </div>
       </CardHeader>
 
       <CardContent className="space-y-5">
         {/* 1 -------------------------------------------------------- home */}
-        <section className="space-y-1.5">
+        <section className="space-y-2">
           <Label className="flex items-center gap-1.5">
-            <Crosshair className="size-4" /> 1 · Set home
+            <Crosshair className="size-4" /> 1 · Put the origin on a1
           </Label>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant={homed ? 'outline' : 'default'}
-              disabled={!live || busy}
-              onClick={() => void setOrigin()}
-            >
-              Set home here
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              Push the head to the end of its travel first.
-            </p>
-          </div>
+
+          <ol className="space-y-2 text-xs text-muted-foreground">
+            <li className="flex items-start gap-2">
+              <span className="mt-1 flex size-4 shrink-0 items-center justify-center
+                rounded-full bg-muted text-[10px] font-semibold text-foreground">1</span>
+              <div className="space-y-1">
+                <Button size="sm" variant="outline" disabled={!live || busy}
+                  onClick={() => void releaseMotors()}>
+                  <Unlock /> Release motors
+                </Button>
+                <p>Cuts the current to the steppers so the head pushes freely.</p>
+              </div>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="mt-1 flex size-4 shrink-0 items-center justify-center
+                rounded-full bg-muted text-[10px] font-semibold text-foreground">2</span>
+              <p className="pt-1">
+                Slide the head by hand until the magnet sits in the{' '}
+                <strong>middle of a1</strong>.
+              </p>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="mt-1 flex size-4 shrink-0 items-center justify-center
+                rounded-full bg-muted text-[10px] font-semibold text-foreground">3</span>
+              <div className="space-y-1">
+                <Button size="sm" variant={homed ? 'outline' : 'default'}
+                  disabled={!live || busy} onClick={() => void setOrigin()}>
+                  Set origin here
+                </Button>
+                <p>
+                  This spot becomes a1, and the board's zero. Everything else is
+                  measured from it, so travel back towards the frame reads
+                  negative — that is where captured pieces live.
+                </p>
+              </div>
+            </li>
+          </ol>
+
           <p className="text-xs text-muted-foreground">
-            By hand: the motors let go after a second and a half, so the head
-            pushes freely. Send it as far as it goes in <em>both</em>{' '}
-            directions, until it stops against the frame, and press the button.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            <strong>Home is not a square.</strong> It is the corner of the
-            gantry's travel, off the board completely — roughly 80 mm out from
-            the middle of a1, diagonally. It only tells the board where zero
-            is, so it does not need to be accurate; it needs to be the same
-            place every time, which is why you push it until it stops. Repeat
-            after every power-up. Nothing moves until you do.
+            Needed again after every power-up: the board forgets where it is,
+            and refuses to move until you tell it.
           </p>
         </section>
 
@@ -239,7 +262,7 @@ export function CalibrationCard() {
         <section className="space-y-2 border-t pt-4">
           <div className="flex items-center justify-between gap-2">
             <Label className="flex items-center gap-1.5">
-              <Keyboard className="size-4" /> 2 · Drive to each corner
+              <Keyboard className="size-4" /> 2 · Record the four corners
             </Label>
             <div className="flex items-center gap-2">
               <Label htmlFor="keys" className="text-xs font-normal">
@@ -391,10 +414,37 @@ export function CalibrationCard() {
           ))}
         </section>
 
-        {/* 3 ---------------------------------------------------- the base */}
+        {/* 3 ------------------------------------------------------- check */}
+        <section className="space-y-1.5 border-t pt-4">
+          <Label className="flex items-center gap-1.5">
+            <Target className="size-4" /> 3 · Check it
+          </Label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['a1', 'h1', 'a8', 'h8', 'e4', 'd5'].map((name) => (
+              <Button
+                key={name}
+                size="sm"
+                variant="outline"
+                className="font-mono"
+                disabled={!live || busy || !homed}
+                onClick={() => void gotoSquare(name)}
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Send the head to a few squares and watch where it lands. It should
+            stop dead centre every time, the corners included. If one corner is
+            good and the opposite one is out, record the four corners again —
+            one of them was off.
+          </p>
+        </section>
+
+        {/* 4 ---------------------------------------------------- the base */}
         <section className="space-y-1.5 border-t pt-4">
           <Label htmlFor="diameter" className="flex items-center gap-1.5">
-            <Ruler className="size-4" /> 3 · Piece base
+            <Ruler className="size-4" /> 4 · Piece base
           </Label>
           <div className="flex items-center gap-2">
             <Input

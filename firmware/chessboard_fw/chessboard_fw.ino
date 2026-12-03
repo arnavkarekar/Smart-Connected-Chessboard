@@ -242,6 +242,16 @@ static void cmdHome(long id) {
   replyOk(id, "{\"started\":true}");
 }
 
+static void cmdRelease(long id) {
+  if (!motion.release()) {
+    replyErr(id, "E_BUSY", errorText("E_BUSY"));
+    return;
+  }
+  char state[512];
+  stateJson(state, sizeof(state));
+  replyOk(id, state);
+}
+
 static void cmdSetOrigin(long id) {
   if (motion.busy()) {
     replyErr(id, "E_BUSY", errorText("E_BUSY"));
@@ -296,6 +306,7 @@ static void handleLine(const String& line) {
   else if (!strcmp(cmd, "magnet")) cmdMagnet(id, doc);
   else if (!strcmp(cmd, "home")) cmdHome(id);
   else if (!strcmp(cmd, "set_origin")) cmdSetOrigin(id);
+  else if (!strcmp(cmd, "release")) cmdRelease(id);
   else if (!strcmp(cmd, "abort")) cmdAbort(id);
   else if (!strcmp(cmd, "config")) cmdConfig(id);
   else replyErr(id, "E_PROTO", "unknown command");

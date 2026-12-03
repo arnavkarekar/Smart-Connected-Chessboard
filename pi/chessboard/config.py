@@ -31,19 +31,25 @@ class Geometry:
 
     #: Centre-to-centre distance between neighbouring squares.
     square_mm: float = 40.0
-    #: Centre of a1, measured from the machine origin (the homed corner).
-    a1_center_x_mm: float = 82.0
-    a1_center_y_mm: float = 82.0
+    #: Centre of a1, measured from the machine origin. The origin is set by
+    #: sliding the head onto a1 by hand, so these are 0 until calibration
+    #: measures them -- a square you can see is the one place zero can be put
+    #: exactly, and a corner of the frame corresponds to nothing on the plate.
+    a1_center_x_mm: float = 0.0
+    a1_center_y_mm: float = 0.0
     #: How many off-board rings of cells surround the 8x8 board. 1 ring gives
     #: cell indices -1..8 on both axes, used for the graveyard and for parking
     #: evacuated pieces.
     margin_rings: int = 1
-    #: Travel limits of the gantry, millimetres. The default envelope is just
-    #: large enough for the margin ring (42 mm .. 402 mm) plus a little slack.
-    x_min_mm: float = 0.0
-    x_max_mm: float = 444.0
-    y_min_mm: float = 0.0
-    y_max_mm: float = 444.0
+    #: Travel limits of the gantry, millimetres from a1's centre. With the
+    #: origin on a1, travel towards the home corner is negative: the off-board
+    #: ring that holds captured pieces sits at -40 mm, so a floor of zero would
+    #: put every one of those cells out of reach. a1's centre is 82 mm in from
+    #: the corner of a 444 mm plate, so the span is -82 .. 362.
+    x_min_mm: float = -82.0
+    x_max_mm: float = 362.0
+    y_min_mm: float = -82.0
+    y_max_mm: float = 362.0
     #: Diameter of a piece's magnetic base. Used only to check that centre-line
     #: travel actually clears neighbouring pieces.
     piece_diameter_mm: float = 22.0

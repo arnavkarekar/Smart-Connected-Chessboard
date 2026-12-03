@@ -1,11 +1,13 @@
 {
   "geometry": {
     "square_mm": 40.0,
-    "a1_center_x_mm": 82.0,
-    "a1_center_y_mm": 82.0,
+    "a1_center_x_mm": 0.0,
+    "a1_center_y_mm": 0.0,
     "piece_diameter_mm": 22.0,
-    "x_max_mm": 444.0,
-    "y_max_mm": 444.0
+    "x_max_mm": 362.0,
+    "y_max_mm": 362.0,
+    "x_min_mm": -82.0,
+    "y_min_mm": -82.0
   },
   "motion": {
     "carry_steps_per_s": 1250.0,

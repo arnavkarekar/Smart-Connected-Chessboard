@@ -117,6 +117,10 @@ export class BoardApi {
     return this.post<{ result: { ok: boolean; summary: string } }>('/api/board/home')
   }
 
+  release() {
+    return this.post<unknown>('/api/board/release')
+  }
+
   setOrigin() {
     return this.post<unknown>('/api/board/set-origin')
   }

@@ -46,7 +46,8 @@ board → {"ev":"done","uid":"9f1c","ok":false,"code":"E_LIMIT",
 | `jog` | `dx`, `dy`, `s` | Move relative to where the head is. |
 | `magnet` | `on` | Switch the electromagnet. Refused while a plan is running. |
 | `home` | — | Run a homing cycle (only if `ENABLE_HOMING` is set in the firmware). |
-| `set_origin` | — | Call the current position the origin. Use this when homing is off: park the head in the home corner by hand first. |
+| `release` | — | Cut the current to the stepper drivers so the head can be pushed by hand. Refused mid-plan: the head coasts on belts, and a carried piece would be dropped. |
+| `set_origin` | — | Call the current position the centre of a1. Use this when homing is off: `release` the motors and slide the head onto a1 by hand first. |
 | `abort` | — | Stop now. Drops the magnet immediately rather than dragging a piece to a halt. |
 | `config` | — | Report the compiled-in motion numbers. Read-only: the geometry must match the laser-cut plate, so it is not changeable at runtime. |
 

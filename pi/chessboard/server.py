@@ -629,6 +629,13 @@ def create_app(config: Config | None = None,
         )
         return {"result": result.to_wire(), "device": service.session.device_wire()}
 
+    @app.post("/api/board/release")
+    async def release() -> dict[str, Any]:
+        await awrap(service.link.release())
+        service.session.log("info", "board",
+                            "motors released: the head can be pushed by hand")
+        return {"device": service.session.device_wire()}
+
     @app.post("/api/board/set-origin")
     async def set_origin() -> dict[str, Any]:
         await awrap(service.link.set_origin())

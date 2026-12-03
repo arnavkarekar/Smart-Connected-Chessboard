@@ -106,11 +106,23 @@ def home(req_id: int) -> dict[str, Any]:
     return request(req_id, "home")
 
 
-def set_origin(req_id: int) -> dict[str, Any]:
-    """Declare the current position to be the machine origin.
+def release(req_id: int) -> dict[str, Any]:
+    """Cut the current to the stepper drivers so the head can be pushed.
 
-    For a board with no endstops fitted, or with homing disabled, the operator
-    parks the head in the home corner by hand and the Pi sends this.
+    Refused while a plan is running: on a belt machine the head coasts, and a
+    carried piece would be dropped.
+    """
+    return request(req_id, "release")
+
+
+def set_origin(req_id: int) -> dict[str, Any]:
+    """Declare the current position to be the centre of a1.
+
+    There are no endstops fitted, so the operator releases the motors, slides
+    the head onto a1 by eye and the Pi sends this. a1 rather than a corner of
+    the frame because a square you can see is the one place zero can be put
+    exactly; everything else is measured from it, including the off-board ring,
+    which is why travel towards the home corner is negative.
     """
     return request(req_id, "set_origin")
 

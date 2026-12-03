@@ -361,6 +361,11 @@ class BoardLink:
         await self._request(protocol.home, timeout=5.0)
         return await self._await_plan(None, timeout=120.0, label="home")
 
+    async def release(self) -> BoardState:
+        reply = await self._request(protocol.release, timeout=5.0)
+        self.state = BoardState.from_wire(reply.get("r") or {})
+        return self.state
+
     async def set_origin(self) -> BoardState:
         reply = await self._request(protocol.set_origin, timeout=5.0)
         self.state = BoardState.from_wire(reply.get("r") or {})

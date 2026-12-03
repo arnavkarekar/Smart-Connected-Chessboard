@@ -18,7 +18,7 @@ bench sketches, and all of it lives in `pi/chessboard/config.py` and
 | --- | --- |
 | Square pitch | **40 mm** (SVG: 40 mm rects at x = 62, 102, … 342) |
 | Playing area | 320 × 320 mm at 62…382 mm on a 444 mm plate |
-| a1 centre | **(82, 82) mm** from the home corner |
+| a1 centre | **(0, 0)** — a1 *is* the origin; it sits 82 mm in from the plate corner |
 | h8 centre | (362, 362) mm |
 | Margin | 62 mm on each side — wider than one square |
 | Steps/mm | 200 × 16 ÷ (20 × 2) = **80** |
@@ -149,9 +149,16 @@ in `config.h` are **inferred** from the DevKitC-1 header order — the one ancho
 is J2.9 = GPIO39, which the magnet net confirms. So `ENABLE_HOMING` ships **off**.
 
 Until you have checked those two pins with a meter, home the board the safe way:
-park the head in the home corner by hand and press **Set origin here** on the
-Board page (or send `set_origin`). It is exactly as accurate as an endstop and
-cannot crash the gantry into a rail.
+send `release` to drop the motors, slide the head onto the centre of a1 by hand
+and press **Set origin here** on the Board page (or send `set_origin`). It is as
+accurate as an endstop and cannot crash the gantry into a rail.
+
+The origin goes on **a1, not a corner of the frame**. A square you can see is
+the one place zero can be put exactly; a corner of the travel corresponds to
+nothing on the plate. The cost is that travel towards the home corner is
+negative -- the off-board ring sits at -40 mm -- which is why the envelope runs
+-82..362 rather than 0..444. A floor of zero would refuse every cell of the
+graveyard.
 
 Because the origin is wherever you put it, the travel envelope is measured from
 there too: an origin set in the wrong place offsets every limit check by the

@@ -171,6 +171,11 @@ class VirtualBoard:
     async def _cmd_status(self, req_id: int, msg: dict[str, Any]) -> None:
         self._emit(protocol.ok(req_id, self.snapshot().to_wire()))
 
+    async def _cmd_release(self, req_id: int, msg: dict[str, Any]) -> None:
+        self._require_idle()
+        self._log("info", "motors released: the head can be pushed by hand")
+        self._emit(protocol.ok(req_id, self.snapshot().to_wire()))
+
     async def _cmd_set_origin(self, req_id: int, msg: dict[str, Any]) -> None:
         self._require_idle()
         self.x = self.y = 0.0

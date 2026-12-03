@@ -255,6 +255,18 @@ void Motion::setMagnet(bool on) {
   emitState();
 }
 
+bool Motion::release() {
+  // Refused mid-plan: cutting the current to the motors while a piece is
+  // being carried drops it, and on a belt machine the head can coast.
+  if (busy()) return false;
+  lock();
+  enableDrivers(false);
+  unlock();
+  emitLog("info", "motors released: the head can be pushed by hand");
+  emitState();
+  return true;
+}
+
 void Motion::setOrigin() {
   lock();
   posA_ = 0;

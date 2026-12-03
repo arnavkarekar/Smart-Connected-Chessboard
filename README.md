@@ -71,30 +71,33 @@ cd dashboard && npm run dev     # → http://localhost:5173
    or connect from the dashboard's **Board** page.
 4. **Calibrate**, on the **Board** page's *Calibration* panel.
 
-   1. **Set home.** Homing ships disabled (see `docs/MOTION.md`), so push the
-      head into the home corner by hand and press *Set home here*. The firmware
-      refuses every move with `E_NOT_HOMED` until this is done, and it is
-      needed again after each power-up.
-   2. **Drive to each corner.** Turn on *Arrow keys* and drive the head over
-      the centre of a1, h1, a8 and h8 in turn, recording each one. Step sizes
-      run from 40 mm down to 0.5 mm; use the small ones for the last
-      millimetre. Then *Apply all four*.
-   3. **Piece base.** Calipers on a real base. It does not affect motion — it
+   1. **Put the origin on a1.** Press *Release motors*, slide the head by hand
+      until the magnet sits in the middle of a1, and press *Set origin here*.
+      That spot becomes a1 and the board's zero. Needed again after every
+      power-up; the firmware refuses to move until it is done.
+   2. **Record the four corners.** Turn on *Arrow keys* and drive the head over
+      the centre of a1, h1, a8 and h8 in turn, recording each. Steps run from
+      40 mm down to 0.5 mm. Then *Apply all four*.
+   3. **Check it.** Send the head to a few squares and watch where it lands.
+   4. **Piece base.** Calipers on a real base. It does not affect motion — it
       drives the diagonal clearance figure, which goes negative before a
       carried piece starts clipping its neighbours.
 
-   Four corner centres are enough to fix where a1 is, the pitch along each
-   axis, and how far the plate is rotated relative to the gantry. The fit is
-   applied and written to the Pi's `config.json`, so it survives a restart.
+   The origin goes on **a1 rather than a corner of the frame** because a square
+   you can see is the one place zero can be put exactly. The consequence is
+   that travel towards the home corner is **negative**: the off-board ring that
+   holds captured pieces sits at −40 mm, so the envelope runs −82…362 mm rather
+   than 0…444. A floor of zero would put the whole graveyard out of reach.
 
-   The panel reports three things it will not silently absorb, because each is
-   a mechanical fault rather than a number:
+   Four corner centres fix where a1 is, the pitch along each axis, and the
+   plate's rotation. The fit is applied and written to the Pi's `config.json`.
+   Three things are reported rather than silently absorbed, because each is a
+   mechanical fault rather than a number:
 
    * a **measured pitch** that differs from the plate's — that is the gantry's
      scale, so fix steps/mm in `firmware/chessboard_fw/config.h` and reflash;
    * a **rotated plate** — square it up on the frame;
-   * **corners that do not sit on one grid** — one was not over its centre, so
-     record them again.
+   * **corners that do not sit on one grid** — one was not over its centre.
 
 ## Command line
 
@@ -145,7 +148,7 @@ dashboard/src/
 ## Tests
 
 ```bash
-cd pi && python -m pytest        # 124 tests
+cd pi && python -m pytest        # 127 tests
 cd dashboard && npm run typecheck
 arduino-cli compile --fqbn esp32:esp32:esp32s3 --warnings all firmware/chessboard_fw
 ```
