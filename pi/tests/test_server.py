@@ -272,3 +272,100 @@ def test_calibration_survives_a_restart(fast_cfg, tmp_path):
     reloaded = Config.load(tmp_path / "config.json")
     assert reloaded.geometry.a1_center_x_mm == 86.75
     assert reloaded.geometry.piece_diameter_mm == 24.0
+
+
+# -------------------------------------------------- calibration from corners
+
+
+def _square(x0, y0, pitch=40.0):
+    """The four corner centres of a perfectly placed board."""
+    return {
+        "a1": [x0, y0],
+        "h1": [x0 + 7 * pitch, y0],
+        "a8": [x0, y0 + 7 * pitch],
+        "h8": [x0 + 7 * pitch, y0 + 7 * pitch],
+    }
+
+
+def test_four_perfect_corners_recover_the_geometry(cal_client):
+    body = cal_client.post("/api/calibration/corners",
+                           json=_square(85.0, 79.0)).json()
+    fit = body["fit"]
+    assert fit["a1_center_x_mm"] == 85.0
+    assert fit["a1_center_y_mm"] == 79.0
+    assert fit["square_mm"] == 40.0
+    assert fit["worst_residual_mm"] == 0.0
+    assert body["warnings"] == []
+    assert body["applied"] is True
+    assert body["calibration"]["h8_center_mm"] == [365.0, 359.0]
+
+
+def test_a_measured_pitch_is_applied_and_flagged(cal_client):
+    body = cal_client.post("/api/calibration/corners",
+                           json=_square(82.0, 82.0, pitch=39.6)).json()
+    assert body["fit"]["square_mm"] == 39.6
+    assert body["calibration"]["square_mm"] == 39.6
+    assert any("steps/mm" in w for w in body["warnings"])
+
+
+def test_a_rotated_plate_is_reported_not_absorbed(cal_client):
+    corners = _square(82.0, 82.0)
+    # Lift the h-file end of both rank edges: the plate sits skewed.
+    corners["h1"] = [362.0, 86.0]
+    corners["h8"] = [362.0, 366.0]
+    body = cal_client.post("/api/calibration/corners", json=corners).json()
+    assert body["fit"]["rotation_x_deg"] > 0.3
+    assert any("rotated" in w for w in body["warnings"])
+
+
+def test_corners_in_the_wrong_order_are_refused(cal_client):
+    corners = _square(82.0, 82.0)
+    corners["a1"], corners["h1"] = corners["h1"], corners["a1"]
+    response = cal_client.post("/api/calibration/corners", json=corners)
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "corners_reversed"
+
+
+def test_a_sloppy_corner_is_called_out(cal_client):
+    corners = _square(82.0, 82.0)
+    corners["a8"] = [86.0, 366.0]      # 4 mm off its centre
+    body = cal_client.post("/api/calibration/corners", json=corners).json()
+    assert body["fit"]["worst_residual_mm"] >= 1.5
+    assert any("do not sit on one grid" in w for w in body["warnings"])
+
+
+def test_corners_can_be_previewed_without_applying(cal_client):
+    body = cal_client.post("/api/calibration/corners",
+                           json={**_square(90.0, 90.0), "apply": False}).json()
+    assert body["applied"] is False and body["saved_to"] is None
+    assert body["fit"]["a1_center_x_mm"] == 90.0
+    # nothing moved
+    assert body["calibration"]["a1_center_x_mm"] == 82.0
+
+
+def test_corner_calibration_persists_the_pitch(cal_client, tmp_path):
+    import json as _json
+    cal_client.post("/api/calibration/corners",
+                    json=_square(83.0, 81.0, pitch=40.2))
+    saved = _json.loads((tmp_path / "config.json").read_text())["geometry"]
+    assert saved["a1_center_x_mm"] == 83.0
+    assert saved["square_mm"] == 40.2
+
+
+def test_pitch_is_judged_against_the_plate_not_the_last_calibration(cal_client):
+    """Two calibrations in a row must not compare the second to the first."""
+    first = cal_client.post("/api/calibration/corners",
+                            json=_square(82.0, 82.0, pitch=39.6)).json()
+    assert any("steps/mm" in w for w in first["warnings"])
+    # square_mm is now 39.6. Measuring 39.6 again is still 1% off the plate,
+    # so the warning has to persist rather than reading "0% off".
+    second = cal_client.post("/api/calibration/corners",
+                             json=_square(82.0, 82.0, pitch=39.6)).json()
+    assert any("39.6 mm against a 40.0 mm plate" in w
+               for w in second["warnings"]), second["warnings"]
+
+
+def test_a_correct_pitch_raises_no_scale_warning(cal_client):
+    body = cal_client.post("/api/calibration/corners",
+                           json=_square(82.0, 82.0, pitch=40.0)).json()
+    assert body["warnings"] == []

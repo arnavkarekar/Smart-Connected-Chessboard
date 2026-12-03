@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import math
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -33,7 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from chessboard import protocol
-from chessboard.config import Config
+from chessboard.config import Config, Geometry
 from chessboard.geometry import BoardMap, Cell, describe as describe_geometry
 from chessboard.link import BoardError, BoardLink
 from chessboard.planner import Planner
@@ -112,9 +113,85 @@ class CalibrationBody(BaseModel):
 
     a1_center_x_mm: float | None = Field(default=None, ge=0, le=1000)
     a1_center_y_mm: float | None = Field(default=None, ge=0, le=1000)
+    square_mm: float | None = Field(default=None, gt=1, le=200)
     piece_diameter_mm: float | None = Field(default=None, gt=0, le=200)
     #: Write the result to config.json so it survives a restart.
     persist: bool = True
+
+
+class CornersBody(BaseModel):
+    """The measured centres of the four corner squares, in machine millimetres.
+
+    You drive the head to each corner square's centre by eye and record where
+    it is; four points pin down the origin, the pitch on each axis and how far
+    the plate is rotated relative to the gantry.
+    """
+
+    a1: tuple[float, float]
+    h1: tuple[float, float]
+    a8: tuple[float, float]
+    h8: tuple[float, float]
+    #: Apply the fit. False just returns the arithmetic, so the UI can show
+    #: what would happen before anything changes.
+    apply: bool = True
+    persist: bool = True
+
+
+#: Files and ranks between the corner squares' centres: a1 to h1 is 7 squares.
+CORNER_SPAN = 7
+
+
+def fit_corners(a1, h1, a8, h8) -> dict[str, Any]:
+    """Least-squares-ish fit of origin, pitch and rotation from four corners.
+
+    The geometry model is axis-aligned with one pitch, so the two measured
+    pitches are averaged and any disagreement is reported rather than modelled:
+    an X pitch that differs from Y, or a non-zero rotation, is a mechanical
+    problem on the plate or the belts, and quietly absorbing it into the
+    numbers would hide it.
+    """
+    (ax, ay), (bx, by), (cx, cy), (dx, dy) = a1, h1, a8, h8
+
+    # Two independent measurements of each pitch: the two opposite edges.
+    pitch_x = ((bx - ax) + (dx - cx)) / (2 * CORNER_SPAN)
+    pitch_y = ((cy - ay) + (dy - by)) / (2 * CORNER_SPAN)
+
+    # How far the board's own axes lean away from the gantry's.
+    rise = ((by - ay) + (dy - cy)) / 2      # along a1 -> h1, should be 0
+    run = ((cx - ax) + (dx - bx)) / 2       # along a1 -> a8, should be 0
+    span_x = ((bx - ax) + (dx - cx)) / 2
+    span_y = ((cy - ay) + (dy - by)) / 2
+    rot_x = math.degrees(math.atan2(rise, span_x)) if span_x else 0.0
+    rot_y = math.degrees(math.atan2(run, span_y)) if span_y else 0.0
+
+    pitch = (pitch_x + pitch_y) / 2
+    # Each corner implies an a1 centre; average them so no corner dominates.
+    origin_x = (ax + (bx - CORNER_SPAN * pitch) + cx
+                + (dx - CORNER_SPAN * pitch)) / 4
+    origin_y = (ay + by + (cy - CORNER_SPAN * pitch)
+                + (dy - CORNER_SPAN * pitch)) / 4
+
+    # How far each measured corner sits from where the fitted model puts it.
+    residuals = {}
+    for name, (mx, my), (fi, fj) in (
+        ("a1", a1, (0, 0)), ("h1", h1, (CORNER_SPAN, 0)),
+        ("a8", a8, (0, CORNER_SPAN)), ("h8", h8, (CORNER_SPAN, CORNER_SPAN)),
+    ):
+        ex = origin_x + fi * pitch
+        ey = origin_y + fj * pitch
+        residuals[name] = round(math.hypot(mx - ex, my - ey), 2)
+
+    return {
+        "a1_center_x_mm": round(origin_x, 2),
+        "a1_center_y_mm": round(origin_y, 2),
+        "square_mm": round(pitch, 3),
+        "pitch_x_mm": round(pitch_x, 3),
+        "pitch_y_mm": round(pitch_y, 3),
+        "rotation_x_deg": round(rot_x, 3),
+        "rotation_y_deg": round(rot_y, 3),
+        "residuals_mm": residuals,
+        "worst_residual_mm": round(max(residuals.values()), 2),
+    }
 
 
 # ------------------------------------------------------------------- the app
@@ -186,6 +263,20 @@ class Service:
             "config_exists": self.config_path.is_file(),
         }
 
+    def nominal_square_mm(self) -> float:
+        """The pitch the plate was cut at, for judging a measured pitch.
+
+        The firmware compiles in the geometry from the laser-cutting files and
+        reports it on connect, so prefer that; otherwise use the design
+        default, which came from the same files.
+        """
+        info = self.session.device_wire().get("info") or {}
+        reported = info.get("square_mm")
+        if isinstance(reported, (int, float)) and reported > 0:
+            return float(reported)
+        field = Geometry.__dataclass_fields__["square_mm"]
+        return float(field.default)
+
     def apply_calibration(self, **changes: float) -> None:
         """Swap in new geometry and rebuild everything derived from it.
 
@@ -218,6 +309,7 @@ class Service:
         geo = self.cfg.geometry
         section["a1_center_x_mm"] = geo.a1_center_x_mm
         section["a1_center_y_mm"] = geo.a1_center_y_mm
+        section["square_mm"] = geo.square_mm
         section["piece_diameter_mm"] = geo.piece_diameter_mm
         # Refuse to write anything the server could not load again.
         Config.from_dict(data)
@@ -344,6 +436,7 @@ def create_app(config: Config | None = None,
             for key, value in (
                 ("a1_center_x_mm", body.a1_center_x_mm),
                 ("a1_center_y_mm", body.a1_center_y_mm),
+                ("square_mm", body.square_mm),
                 ("piece_diameter_mm", body.piece_diameter_mm),
             )
             if value is not None
@@ -388,6 +481,103 @@ def create_app(config: Config | None = None,
         service._broadcast({"type": "snapshot", **service.snapshot()})
         return {"calibration": now, "saved_to": saved_to,
                 "geometry": describe_geometry(service.cfg.geometry)}
+
+    @app.post("/api/calibration/corners")
+    async def calibrate_corners(body: CornersBody) -> dict[str, Any]:
+        if service.session.busy:
+            raise HTTPException(409, detail={
+                "code": "busy", "message": "a move is running"})
+
+        fit = fit_corners(body.a1, body.h1, body.a8, body.h8)
+
+        # Catch corners captured in the wrong order before writing nonsense.
+        for axis, value in (("X", fit["pitch_x_mm"]), ("Y", fit["pitch_y_mm"])):
+            if value <= 0:
+                raise HTTPException(422, detail={
+                    "code": "corners_reversed",
+                    "message": f"the {axis} pitch came out as {value} mm. h1 "
+                               f"must be to the +X side of a1 and a8 to the "
+                               f"+Y side; it looks like two corners were "
+                               f"captured the wrong way round.",
+                })
+            if not 5.0 <= value <= 200.0:
+                raise HTTPException(422, detail={
+                    "code": "implausible_pitch",
+                    "message": f"the {axis} pitch came out as {value} mm, "
+                               f"which is not a chessboard. Check that each "
+                               f"corner was captured over the right square.",
+                })
+
+        # Compare against the pitch the plate was CUT at, not the pitch
+        # currently configured -- after one calibration that is itself a
+        # measurement, and measuring a measurement says nothing. The board
+        # reports its compiled-in square_mm; fall back to the design default.
+        nominal = service.nominal_square_mm()
+        warnings: list[str] = []
+        if abs(fit["pitch_x_mm"] - fit["pitch_y_mm"]) > 0.2:
+            warnings.append(
+                f"the X and Y pitches disagree ({fit['pitch_x_mm']} vs "
+                f"{fit['pitch_y_mm']} mm). One pitch is stored, so the average "
+                f"is used; a real difference means the belts or the plate, not "
+                f"a number."
+            )
+        if max(abs(fit["rotation_x_deg"]), abs(fit["rotation_y_deg"])) > 0.3:
+            warnings.append(
+                f"the plate is rotated about {fit['rotation_x_deg']}deg "
+                f"relative to the gantry. That cannot be corrected here: "
+                f"square it up on the frame, or pieces near the far corners "
+                f"will be off even when the fit is good."
+            )
+        if abs(fit["square_mm"] - nominal) > 0.1:
+            off = (fit["square_mm"] / nominal - 1) * 100 if nominal else 0
+            warnings.append(
+                f"the measured pitch is {fit['square_mm']} mm against a "
+                f"{nominal} mm plate ({off:+.1f}%). The plate is what it is, "
+                f"so this is the gantry's scale: check steps/mm in the "
+                f"firmware's config.h."
+            )
+        if fit["worst_residual_mm"] > 1.5:
+            warnings.append(
+                f"the four corners do not sit on one grid: the worst is "
+                f"{fit['worst_residual_mm']} mm from the fit. Re-capture "
+                f"them; one was probably not over its centre."
+            )
+
+        applied = False
+        saved_to: str | None = None
+        if body.apply:
+            service.apply_calibration(
+                a1_center_x_mm=fit["a1_center_x_mm"],
+                a1_center_y_mm=fit["a1_center_y_mm"],
+                square_mm=fit["square_mm"],
+            )
+            applied = True
+            if body.persist:
+                try:
+                    saved_to = str(service.persist_calibration())
+                except (OSError, ValueError) as exc:
+                    raise HTTPException(500, detail={
+                        "code": "not_saved",
+                        "message": f"calibration applied but config.json could "
+                                   f"not be written: {exc}",
+                    }) from exc
+            service.session.log(
+                "success", "session",
+                f"calibrated from four corners: a1 at "
+                f"({fit['a1_center_x_mm']}, {fit['a1_center_y_mm']}) mm, "
+                f"pitch {fit['square_mm']} mm",
+            )
+            for text in warnings:
+                service.session.log("warning", "session", text)
+            service._broadcast({"type": "snapshot", **service.snapshot()})
+
+        return {
+            "fit": fit,
+            "warnings": warnings,
+            "applied": applied,
+            "saved_to": saved_to,
+            "calibration": service.calibration_wire(),
+        }
 
     # ------------------------------------------------------ the connection
 

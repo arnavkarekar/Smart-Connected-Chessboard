@@ -1,18 +1,20 @@
 /**
- * Calibration, in the order that makes each measurement mean something.
+ * Calibration: set home, then drive the head to the four corner squares and
+ * record where they are.
  *
- *   1. origin     -- the board has no endstops enabled, so everything is
- *                    measured from wherever you say the corner is
- *   2. scale      -- steps/mm lives in the firmware; this only *checks* it
- *   3. alignment  -- a1's centre, the one number that moves the squares
- *   4. piece base -- feeds the clearance figure, not the motion
+ * Four corner centres pin down everything the Pi needs to place a piece: where
+ * a1 is, the pitch along each axis, and how far the plate is rotated relative
+ * to the gantry. The arithmetic lives on the Pi (`/api/calibration/corners`);
+ * this is the part you drive with the arrow keys.
  *
- * Steps 1, 3 and 4 take effect immediately and are written to the Pi's
- * config.json. Step 2 can only be fixed by reflashing, so it reports rather
- * than edits -- a steps/mm field here would look editable and change nothing.
+ * The head is moved by jogging, not by typing coordinates, because the whole
+ * point is to put it over a square you are looking at.
  */
-import { useEffect, useState } from 'react'
-import { AlertTriangle, Crosshair, Ruler, SlidersHorizontal, Target } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check,
+  Crosshair, Keyboard, RotateCcw, Ruler, SlidersHorizontal,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,60 +22,112 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useBoard } from '@/context/BoardContext'
+import type { CornerFit, CornerName } from '@/types/api'
 
-/** Where the scale check starts, and how far it runs. */
-const SCALE_FROM = 22
-const SCALE_SPAN = 400
-const NUDGES = [-1, -0.5, 0.5, 1]
-const PARK_SQUARES = ['a1', 'e4', 'h8']
+const STEPS = [0.5, 1, 5, 10, 40]
+
+/** Most a burst of key presses can add up to before it is capped, mm. */
+const CAP_MM = 50
+
+/** In capture order: along rank 1, then up the a file, then the far corner. */
+const CORNERS: { name: CornerName; help: string }[] = [
+  { name: 'a1', help: 'the home corner' },
+  { name: 'h1', help: 'same rank, +X' },
+  { name: 'a8', help: 'same file, +Y' },
+  { name: 'h8', help: 'the far corner' },
+]
+
+type Captured = Partial<Record<CornerName, [number, number]>>
 
 export function CalibrationCard() {
-  const { snapshot, device, busy, setOrigin, gotoSquare, gotoPoint, calibrate } = useBoard()
+  const {
+    snapshot, device, busy, setOrigin, jog, calibrate, calibrateCorners,
+  } = useBoard()
   const cal = snapshot?.calibration
-  const [square, setSquare] = useState('a1')
-  const [rePark, setRePark] = useState(true)
-  const [offsetX, setOffsetX] = useState('')
-  const [offsetY, setOffsetY] = useState('')
+  const [step, setStep] = useState(1)
+  const [keys, setKeys] = useState(false)
+  const [captured, setCaptured] = useState<Captured>({})
+  const [fit, setFit] = useState<CornerFit | null>(null)
+  const [warnings, setWarnings] = useState<string[]>([])
   const [diameter, setDiameter] = useState('')
+
+  const live = !!device?.connected
+  const homed = !!device?.state.homed
+  const x = device?.state.x ?? 0
+  const y = device?.state.y ?? 0
 
   useEffect(() => {
     if (cal) setDiameter(String(cal.piece_diameter_mm))
   }, [cal?.piece_diameter_mm])
 
+  // A jog is a round trip to the board, so presses arrive faster than they
+  // can be run. Dropping the ones that land mid-move would leave the head
+  // behind your fingers -- the one thing you cannot have when you are trying
+  // to stop on a square centre -- so they are added up and sent as one move
+  // the moment the previous one finishes.
+  const pending = useRef<[number, number]>([0, 0])
+  const inFlight = useRef(false)
+
+  const flush = useCallback(async () => {
+    if (inFlight.current) return
+    inFlight.current = true
+    try {
+      while (pending.current[0] || pending.current[1]) {
+        const [dx, dy] = pending.current
+        pending.current = [0, 0]
+        await jog(dx, dy)
+      }
+    } finally {
+      inFlight.current = false
+    }
+  }, [jog])
+
+  const nudge = useCallback(
+    (dx: number, dy: number) => {
+      if (!live || !homed) return
+      // Cap what can pile up, so a stuck key cannot turn into a 600 mm move.
+      const clamp = (value: number) => Math.max(-CAP_MM, Math.min(CAP_MM, value))
+      pending.current = [
+        clamp(pending.current[0] + dx),
+        clamp(pending.current[1] + dy),
+      ]
+      void flush()
+    },
+    [live, homed, flush],
+  )
+
+  // Arrow keys drive the head. Only while the switch is on, so the rest of the
+  // dashboard keeps its arrow keys, and never while a move is still running --
+  // held-down repeats would otherwise queue up a pile of jogs.
+  useEffect(() => {
+    if (!keys) return
+    function onKey(event: KeyboardEvent) {
+      const moves: Record<string, [number, number]> = {
+        ArrowRight: [step, 0],
+        ArrowLeft: [-step, 0],
+        ArrowUp: [0, step],
+        ArrowDown: [0, -step],
+      }
+      const move = moves[event.key]
+      if (!move) return
+      event.preventDefault()
+      if (event.repeat) return
+      nudge(move[0], move[1])
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [keys, step, nudge])
+
   if (!cal) return null
 
-  const live = !!device?.connected
-  const blocked = !live || busy
-  const homed = !!device?.state.homed
-  const tight = cal.diagonal_clearance_mm <= 0
+  const allFour = CORNERS.every((corner) => captured[corner.name])
 
-  /** Park over `square` again so you can see what a change did. */
-  async function reveal() {
-    if (rePark && !blocked) await gotoSquare(square)
-  }
-
-  async function nudge(axis: 'x' | 'y', by: number) {
-    const key = axis === 'x' ? 'a1_center_x_mm' : 'a1_center_y_mm'
-    const from = axis === 'x' ? cal!.a1_center_x_mm : cal!.a1_center_y_mm
-    // Round to avoid 82.3 + 0.5 = 82.80000000000001 creeping into the config.
-    if (await calibrate({ [key]: Math.round((from + by) * 100) / 100 })) await reveal()
-  }
-
-  /** Subtract a measured error: the head sitting +2 mm past centre means the
-   *  target was 2 mm too high, so a1's centre is 2 mm lower than recorded. */
-  async function correct() {
-    const dx = offsetX.trim() ? Number(offsetX) : 0
-    const dy = offsetY.trim() ? Number(offsetY) : 0
-    if (!Number.isFinite(dx) || !Number.isFinite(dy) || (!dx && !dy)) return
-    const ok = await calibrate({
-      a1_center_x_mm: Math.round((cal!.a1_center_x_mm - dx) * 100) / 100,
-      a1_center_y_mm: Math.round((cal!.a1_center_y_mm - dy) * 100) / 100,
-    })
-    if (ok) {
-      setOffsetX('')
-      setOffsetY('')
-      await reveal()
-    }
+  async function apply() {
+    if (!allFour) return
+    const result = await calibrateCorners(captured as Record<CornerName, [number, number]>)
+    if (!result) return
+    setFit(result.fit)
+    setWarnings(result.warnings)
   }
 
   async function applyDiameter() {
@@ -88,197 +142,185 @@ export function CalibrationCard() {
         <CardTitle className="flex items-center gap-2 text-sm">
           <SlidersHorizontal className="size-4" /> Calibration
         </CardTitle>
-        <Badge variant={homed ? 'success' : 'destructive'}>
-          {homed ? 'origin set' : 'no origin'}
-        </Badge>
+        <div className="flex gap-1.5">
+          {!live && <Badge variant="destructive">not connected</Badge>}
+          <Badge variant={homed ? 'success' : 'destructive'}>
+            {homed ? 'home set' : 'no home'}
+          </Badge>
+        </div>
       </CardHeader>
 
       <CardContent className="space-y-5">
-        {/* 1 ------------------------------------------------------ origin */}
+        {/* 1 -------------------------------------------------------- home */}
         <section className="space-y-1.5">
           <Label className="flex items-center gap-1.5">
-            <Crosshair className="size-4" /> 1 · Origin
+            <Crosshair className="size-4" /> 1 · Set home
           </Label>
           <div className="flex items-center gap-2">
             <Button
               size="sm"
               variant={homed ? 'outline' : 'default'}
-              disabled={blocked}
+              disabled={!live || busy}
               onClick={() => void setOrigin()}
             >
-              Set origin here
+              Set home here
             </Button>
             <p className="text-xs text-muted-foreground">
-              Park the head over the home corner by hand first.
+              Push the head into the home corner by hand first.
             </p>
-          </div>
-          {!homed && (
-            <p className="text-xs text-destructive">
-              Until the origin is set the board does not know where it is, and
-              the travel limits are measured from the wrong place.
-            </p>
-          )}
-        </section>
-
-        {/* 2 ------------------------------------------------------- scale */}
-        <section className="space-y-1.5 border-t pt-4">
-          <Label className="flex items-center gap-1.5">
-            <Ruler className="size-4" /> 2 · Scale check
-            <span className="font-normal text-muted-foreground">
-              — {cal.steps_per_mm} steps/mm
-            </span>
-          </Label>
-          <div className="flex flex-wrap gap-1.5">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={blocked}
-              onClick={() => void gotoPoint(SCALE_FROM, SCALE_FROM)}
-            >
-              Start
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={blocked}
-              onClick={() => void gotoPoint(SCALE_FROM + SCALE_SPAN, SCALE_FROM)}
-            >
-              +{SCALE_SPAN} mm X
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={blocked}
-              onClick={() => void gotoPoint(SCALE_FROM, SCALE_FROM + SCALE_SPAN)}
-            >
-              +{SCALE_SPAN} mm Y
-            </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Press <strong>Start</strong>, mark where the magnet sits, then send
-            it {SCALE_SPAN} mm and measure the actual travel. Measure over the
-            full {SCALE_SPAN} mm, not one square — a 1% error is invisible at 40
-            mm. If it is not {SCALE_SPAN} mm, the firmware's steps/mm is wrong:
-            fix <code>MICROSTEPS</code>, <code>PULLEY_TEETH</code> or{' '}
-            <code>BELT_PITCH_MM</code> in{' '}
-            <code>firmware/chessboard_fw/config.h</code> and reflash. It cannot
-            be corrected from here — the conversion happens on the ESP32.
+            The drivers release after a second and a half idle, so it moves
+            freely. Nothing else works until this is done — the firmware
+            refuses every move with <code>E_NOT_HOMED</code> — and it is needed
+            again after each power-up.
           </p>
         </section>
 
-        {/* 3 --------------------------------------------------- alignment */}
+        {/* 2 ------------------------------------------------------ corners */}
         <section className="space-y-2 border-t pt-4">
-          <Label className="flex items-center gap-1.5">
-            <Target className="size-4" /> 3 · Square alignment
-          </Label>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">Park over</span>
-            {PARK_SQUARES.map((name) => (
-              <Button
-                key={name}
-                size="sm"
-                variant={square === name ? 'default' : 'outline'}
-                className="font-mono"
-                disabled={blocked}
-                onClick={() => {
-                  setSquare(name)
-                  void gotoSquare(name)
-                }}
-              >
-                {name}
-              </Button>
-            ))}
-          </div>
-
-          <div className="space-y-1.5 rounded-lg border p-2.5">
-            {(['x', 'y'] as const).map((axis) => (
-              <div key={axis} className="flex items-center gap-1.5">
-                <span className="w-24 text-xs text-muted-foreground">
-                  a1 centre {axis.toUpperCase()}
-                </span>
-                <span className="tabular w-16 text-sm font-medium">
-                  {axis === 'x' ? cal.a1_center_x_mm : cal.a1_center_y_mm} mm
-                </span>
-                {NUDGES.map((by) => (
-                  <Button
-                    key={by}
-                    size="sm"
-                    variant="outline"
-                    className="tabular flex-1 px-1"
-                    disabled={blocked}
-                    onClick={() => void nudge(axis, by)}
-                  >
-                    {by > 0 ? `+${by}` : by}
-                  </Button>
-                ))}
-              </div>
-            ))}
-            <p className="text-xs text-muted-foreground">
-              +X is towards the h file, +Y towards rank 8. h8 lands at{' '}
-              <span className="tabular">
-                {cal.h8_center_mm[0]}, {cal.h8_center_mm[1]} mm
-              </span>
-              .
-            </p>
-          </div>
-
-          <div className="space-y-1.5 rounded-lg border p-2.5">
-            <Label htmlFor="offset-x" className="text-xs">
-              Or type the error: the head sits this far past the centre
+          <div className="flex items-center justify-between gap-2">
+            <Label className="flex items-center gap-1.5">
+              <Keyboard className="size-4" /> 2 · Drive to each corner
             </Label>
-            <div className="flex items-center gap-1.5">
-              <Input
-                id="offset-x"
-                value={offsetX}
-                onChange={(event) => setOffsetX(event.target.value)}
-                placeholder="X"
-                inputMode="decimal"
-                className="tabular w-20"
-                spellCheck={false}
-              />
-              <Input
-                value={offsetY}
-                onChange={(event) => setOffsetY(event.target.value)}
-                placeholder="Y"
-                inputMode="decimal"
-                className="tabular w-20"
-                spellCheck={false}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={blocked || (!offsetX.trim() && !offsetY.trim())}
-                onClick={() => void correct()}
-              >
-                Correct it
-              </Button>
+            <div className="flex items-center gap-2">
+              <Label htmlFor="keys" className="text-xs font-normal">
+                Arrow keys
+              </Label>
+              <Switch id="keys" checked={keys} onCheckedChange={setKeys} />
             </div>
-            <p className="text-xs text-muted-foreground">
-              Measured in millimetres, signed. Applying subtracts it from a1's
-              centre, so the next park lands on the engraved centre.
-            </p>
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-lg border p-2.5">
-            <Label htmlFor="repark" className="text-xs font-normal">
-              Park over {square} again after each change, so you can see the
-              effect
-            </Label>
-            <Switch id="repark" checked={rePark} onCheckedChange={setRePark} />
+            <div>
+              <p className="text-xs text-muted-foreground">Head is at</p>
+              <p className="tabular text-lg font-medium">
+                {x.toFixed(1)}, {y.toFixed(1)} mm
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              <span />
+              <Button size="sm" variant="outline" disabled={!live || !homed}
+                onClick={() => nudge(0, step)}>
+                <ArrowUp />
+              </Button>
+              <span />
+              <Button size="sm" variant="outline" disabled={!live || !homed}
+                onClick={() => nudge(-step, 0)}>
+                <ArrowLeft />
+              </Button>
+              <Button size="sm" variant="outline" disabled={!live || !homed}
+                onClick={() => nudge(0, -step)}>
+                <ArrowDown />
+              </Button>
+              <Button size="sm" variant="outline" disabled={!live || !homed}
+                onClick={() => nudge(step, 0)}>
+                <ArrowRight />
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <span className="w-10 text-xs text-muted-foreground">Step</span>
+            {STEPS.map((value) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={step === value ? 'default' : 'outline'}
+                className="tabular flex-1 px-1"
+                onClick={() => setStep(value)}
+              >
+                {value}
+              </Button>
+            ))}
+            <span className="text-xs text-muted-foreground">mm</span>
           </div>
 
           <p className="text-xs text-muted-foreground">
-            If a1 and h8 are off by the same amount in the same direction, that
-            is this number. If a1 is right and h8 drifts, it is the scale — go
-            back to step 2.
+            Put the magnet dead centre over each corner square by eye, then
+            record it. Work down to the 0.5 mm step for the last millimetre —
+            every square's position is derived from these four points.
           </p>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {CORNERS.map(({ name, help }) => {
+              const at = captured[name]
+              return (
+                <div key={name} className="flex items-center gap-1.5 rounded-lg border p-2">
+                  <Button
+                    size="sm"
+                    variant={at ? 'outline' : 'default'}
+                    className="font-mono"
+                    disabled={!live || !homed}
+                    onClick={() => setCaptured((prev) => ({ ...prev, [name]: [x, y] }))}
+                  >
+                    {at ? <Check /> : null} {name}
+                  </Button>
+                  <span className="tabular min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                    {at ? `${at[0].toFixed(1)}, ${at[1].toFixed(1)}` : help}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={!allFour || busy} onClick={() => void apply()}>
+              Apply all four
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!Object.keys(captured).length}
+              onClick={() => {
+                setCaptured({})
+                setFit(null)
+                setWarnings([])
+              }}
+            >
+              <RotateCcw /> Clear
+            </Button>
+            {!allFour && (
+              <span className="text-xs text-muted-foreground">
+                {CORNERS.filter((c) => captured[c.name]).length} of 4 recorded
+              </span>
+            )}
+          </div>
+
+          {fit && (
+            <div className="space-y-1 rounded-lg border p-2.5 text-xs">
+              <p className="font-medium">What those corners said</p>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-0.5">
+                <dt className="text-muted-foreground">a1 centre</dt>
+                <dd className="tabular text-right">
+                  {fit.a1_center_x_mm}, {fit.a1_center_y_mm} mm
+                </dd>
+                <dt className="text-muted-foreground">Pitch applied</dt>
+                <dd className="tabular text-right">{fit.square_mm} mm</dd>
+                <dt className="text-muted-foreground">Pitch X / Y</dt>
+                <dd className="tabular text-right">
+                  {fit.pitch_x_mm} / {fit.pitch_y_mm} mm
+                </dd>
+                <dt className="text-muted-foreground">Rotation</dt>
+                <dd className="tabular text-right">{fit.rotation_x_deg}°</dd>
+                <dt className="text-muted-foreground">Worst corner off by</dt>
+                <dd className="tabular text-right">{fit.worst_residual_mm} mm</dd>
+              </dl>
+            </div>
+          )}
+
+          {warnings.map((text) => (
+            <p key={text} className="flex gap-2 rounded-lg bg-destructive/10 p-2 text-xs text-destructive">
+              <AlertTriangle className="size-4 shrink-0" />
+              {text}
+            </p>
+          ))}
         </section>
 
-        {/* 4 ---------------------------------------------------- the base */}
+        {/* 3 ---------------------------------------------------- the base */}
         <section className="space-y-1.5 border-t pt-4">
           <Label htmlFor="diameter" className="flex items-center gap-1.5">
-            <Ruler className="size-4" /> 4 · Piece base
+            <Ruler className="size-4" /> 3 · Piece base
           </Label>
           <div className="flex items-center gap-2">
             <Input
@@ -299,31 +341,23 @@ export function CalibrationCard() {
               Apply
             </Button>
           </div>
-          <p className={`text-xs ${tight ? 'text-destructive' : 'text-muted-foreground'}`}>
-            {tight && <AlertTriangle className="mr-1 inline size-3.5" />}
+          <p className={`text-xs ${cal.diagonal_clearance_mm <= 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
+            {cal.diagonal_clearance_mm <= 0 && (
+              <AlertTriangle className="mr-1 inline size-3.5" />
+            )}
             Diagonal clearance{' '}
-            <span className="tabular font-medium">
-              {cal.diagonal_clearance_mm} mm
-            </span>{' '}
-            — {cal.square_mm} mm pitch passes a neighbour at{' '}
-            {(cal.square_mm * 0.7071).toFixed(1)} mm on a diagonal. Calipers on
-            a real base, please; this is the number that decides whether a
-            carried piece clips the one next to it. It does not affect motion.
+            <span className="tabular font-medium">{cal.diagonal_clearance_mm} mm</span>.
+            Calipers on a real base — this decides whether a carried piece clips
+            the one beside it. It does not affect motion.
           </p>
         </section>
-
-        {cal.unreachable_cells.length > 0 && (
-          <p className="flex gap-2 rounded-lg bg-destructive/10 p-2 text-xs text-destructive">
-            <AlertTriangle className="size-4 shrink-0" />
-            That a1 centre pushes these cells outside the travel envelope:{' '}
-            {cal.unreachable_cells.join(', ')}.
-          </p>
-        )}
 
         <p className="text-xs text-muted-foreground">
           Saved to <code>{cal.config_path}</code>
           {cal.config_exists ? '' : ' (created on the first change)'}. Steps per
-          millimetre and the square pitch are compiled into the firmware.
+          millimetre is compiled into the firmware: if the measured pitch is not
+          the pitch on the plate, that is the number to fix, in{' '}
+          <code>firmware/chessboard_fw/config.h</code>.
         </p>
       </CardContent>
     </Card>

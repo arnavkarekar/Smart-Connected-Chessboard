@@ -142,6 +142,29 @@ export interface CalibrationWire {
   config_exists: boolean
 }
 
+export type CornerName = 'a1' | 'h1' | 'a8' | 'h8'
+
+/** What the Pi made of four measured corner centres. */
+export interface CornerFit {
+  a1_center_x_mm: number
+  a1_center_y_mm: number
+  square_mm: number
+  pitch_x_mm: number
+  pitch_y_mm: number
+  rotation_x_deg: number
+  rotation_y_deg: number
+  residuals_mm: Record<CornerName, number>
+  worst_residual_mm: number
+}
+
+export interface CornersResult {
+  fit: CornerFit
+  warnings: string[]
+  applied: boolean
+  saved_to: string | null
+  calibration: CalibrationWire
+}
+
 export interface MotionWire {
   steps_per_mm: number
   carry_steps_per_s: number

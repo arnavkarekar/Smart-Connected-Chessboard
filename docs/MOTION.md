@@ -158,5 +158,14 @@ there too: an origin set in the wrong place offsets every limit check by the
 same amount. It is step 1 of the Board page's **Calibration** panel for that
 reason, and the rest of the panel assumes it has been done.
 
+Everything else the Pi needs comes from the four corner squares. Driving the
+head over the centres of a1, h1, a8 and h8 and recording each one gives the
+origin, the pitch on both axes and the plate's rotation, which is more than the
+geometry here models: one pitch is stored, and a disagreement between the axes
+or a rotation is reported instead, because both are faults to fix on the frame
+rather than numbers to absorb. The pitch is judged against the pitch the plate
+was cut at -- the firmware reports its compiled-in value -- so a measured pitch
+that disagrees points at steps/mm, not at the plate.
+
 Note that the bench magnet-reverse mod uses GPIO40, which by that same header
 ordering is J2.8 — unassigned on the PCB, and not either endstop.

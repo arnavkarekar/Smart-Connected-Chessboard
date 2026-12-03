@@ -21,6 +21,8 @@ import { Chess, replay, type Move } from '@/lib/chess'
 import { ApiError, api, socketUrl } from '@/services/api'
 import { useSettings } from './SettingsContext'
 import type {
+  CornerName,
+  CornersResult,
   DeviceWire,
   GameWire,
   LogWire,
@@ -76,9 +78,13 @@ interface BoardContextValue {
   calibrate: (body: {
     a1_center_x_mm?: number
     a1_center_y_mm?: number
+    square_mm?: number
     piece_diameter_mm?: number
     persist?: boolean
   }) => Promise<boolean>
+  calibrateCorners: (
+    corners: Record<CornerName, [number, number]>,
+  ) => Promise<CornersResult | undefined>
   magnet: (on: boolean) => Promise<void>
   abort: () => Promise<void>
   setDryRun: (value: boolean) => Promise<void>
@@ -350,6 +356,21 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       },
       gotoPoint: async (x, y) => {
         await guard('Could not move there', () => api.gotoPoint(x, y))
+      },
+      calibrateCorners: async (corners) => {
+        const result = await guard('Could not calibrate from those corners',
+          () => api.calibrateCorners(corners))
+        if (!result) return undefined
+        for (const text of result.warnings) {
+          toast.warning('Worth knowing', { description: text, duration: 12000 })
+        }
+        toast.success('Calibrated from four corners', {
+          description:
+            `a1 at ${result.fit.a1_center_x_mm}, ${result.fit.a1_center_y_mm} mm · ` +
+            `pitch ${result.fit.square_mm} mm`,
+        })
+        await refresh()
+        return result
       },
       calibrate: async (body) => {
         const result = await guard('Could not calibrate', () => api.calibrate(body))

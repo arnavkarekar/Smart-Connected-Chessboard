@@ -6,7 +6,9 @@
  * answers those with 409 or 503 and a machine-readable code. `ApiError` carries
  * that through to the UI instead of flattening it to "request failed".
  */
-import type { CalibrationWire, MoveWire, PlanWire, Snapshot } from '@/types/api'
+import type {
+  CalibrationWire, CornerName, CornersResult, MoveWire, PlanWire, Snapshot,
+} from '@/types/api'
 
 export class ApiError extends Error {
   constructor(
@@ -159,6 +161,13 @@ export class BoardApi {
       '/api/calibration',
       body,
     )
+  }
+
+  calibrateCorners(body: Record<CornerName, [number, number]> & {
+    apply?: boolean
+    persist?: boolean
+  }) {
+    return this.post<CornersResult>('/api/calibration/corners', body)
   }
 
   // --------------------------------------------------------------- the game
