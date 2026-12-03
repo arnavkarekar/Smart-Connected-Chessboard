@@ -72,6 +72,13 @@ interface BoardContextValue {
   setOrigin: () => Promise<void>
   jog: (dx: number, dy: number) => Promise<void>
   gotoSquare: (square: string) => Promise<void>
+  gotoPoint: (x: number, y: number) => Promise<void>
+  calibrate: (body: {
+    a1_center_x_mm?: number
+    a1_center_y_mm?: number
+    piece_diameter_mm?: number
+    persist?: boolean
+  }) => Promise<boolean>
   magnet: (on: boolean) => Promise<void>
   abort: () => Promise<void>
   setDryRun: (value: boolean) => Promise<void>
@@ -340,6 +347,30 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       },
       gotoSquare: async (square) => {
         await guard('Could not move there', () => api.gotoSquare(square))
+      },
+      gotoPoint: async (x, y) => {
+        await guard('Could not move there', () => api.gotoPoint(x, y))
+      },
+      calibrate: async (body) => {
+        const result = await guard('Could not calibrate', () => api.calibrate(body))
+        if (!result) return false
+        const { calibration, saved_to } = result
+        if (calibration.diagonal_clearance_mm <= 0) {
+          toast.warning(
+            `Diagonal clearance is ${calibration.diagonal_clearance_mm} mm`,
+            {
+              description:
+                'A carried piece will foul the pieces on neighbouring squares. ' +
+                'Measure a base again, or widen the square pitch.',
+              duration: 10000,
+            },
+          )
+        }
+        // The snapshot the Pi broadcasts carries the new geometry, but refresh
+        // anyway so a lost socket cannot leave stale numbers on screen.
+        await refresh()
+        if (!saved_to) toast.message('Applied, not saved')
+        return true
       },
       magnet: async (on) => {
         await guard('Could not switch the magnet', () => api.magnet(on))

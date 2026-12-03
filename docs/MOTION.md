@@ -153,5 +153,10 @@ park the head in the home corner by hand and press **Set origin here** on the
 Board page (or send `set_origin`). It is exactly as accurate as an endstop and
 cannot crash the gantry into a rail.
 
+Because the origin is wherever you put it, the travel envelope is measured from
+there too: an origin set in the wrong place offsets every limit check by the
+same amount. It is step 1 of the Board page's **Calibration** panel for that
+reason, and the rest of the panel assumes it has been done.
+
 Note that the bench magnet-reverse mod uses GPIO40, which by that same header
 ordering is J2.8 — unassigned on the PCB, and not either endstop.

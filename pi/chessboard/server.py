@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -35,6 +36,7 @@ from chessboard import protocol
 from chessboard.config import Config
 from chessboard.geometry import BoardMap, Cell, describe as describe_geometry
 from chessboard.link import BoardError, BoardLink
+from chessboard.planner import Planner
 from chessboard.session import GameSession, MoveRejected
 from chessboard.simulator import VirtualBoard
 from chessboard.transport import LoopbackTransport, TcpTransport, Transport
@@ -99,14 +101,36 @@ class EngineBody(BaseModel):
     level: int = Field(ge=1, le=5)
 
 
+class CalibrationBody(BaseModel):
+    """The three numbers you can calibrate without reflashing the firmware.
+
+    Anything absent is left alone, so the dashboard can send one field at a
+    time. ``steps_per_mm`` is deliberately **not** here: the millimetre to
+    step conversion happens on the ESP32, so changing the Pi's copy would
+    move nothing and quietly disagree with the board.
+    """
+
+    a1_center_x_mm: float | None = Field(default=None, ge=0, le=1000)
+    a1_center_y_mm: float | None = Field(default=None, ge=0, le=1000)
+    piece_diameter_mm: float | None = Field(default=None, gt=0, le=200)
+    #: Write the result to config.json so it survives a restart.
+    persist: bool = True
+
+
 # ------------------------------------------------------------------- the app
 
 
 class Service:
     """Holds the one session and the one link for the lifetime of the server."""
 
-    def __init__(self, config: Config) -> None:
+    def __init__(self, config: Config,
+                 config_path: str | os.PathLike[str] | None = None) -> None:
         self.cfg = config
+        #: Where :meth:`persist_calibration` writes. Mirrors Config.load's own
+        #: resolution order so the UI edits the same file the server read.
+        self.config_path = Path(
+            config_path or os.environ.get("CHESSBOARD_CONFIG", "config.json")
+        )
         self.board: VirtualBoard | None = None
         self.time_scale = 1.0
         self.link = BoardLink(self._make_transport, config.board)
@@ -139,6 +163,70 @@ class Service:
         except Exception:
             self.sockets.discard(socket)
 
+    # ----------------------------------------------------------- calibration
+
+    def calibration_wire(self) -> dict[str, Any]:
+        """Everything the calibration panel needs, including what it cannot edit."""
+        geo = self.cfg.geometry
+        return {
+            "a1_center_x_mm": geo.a1_center_x_mm,
+            "a1_center_y_mm": geo.a1_center_y_mm,
+            "piece_diameter_mm": geo.piece_diameter_mm,
+            "square_mm": geo.square_mm,
+            "diagonal_clearance_mm": round(geo.clearance_mm(), 2),
+            "h8_center_mm": [
+                geo.a1_center_x_mm + 7 * geo.square_mm,
+                geo.a1_center_y_mm + 7 * geo.square_mm,
+            ],
+            "unreachable_cells": describe_geometry(geo)["unreachable_cells"],
+            # Read-only: these live in the firmware's config.h and only a
+            # reflash can change them.
+            "steps_per_mm": self.cfg.motion.steps_per_mm,
+            "config_path": str(self.config_path),
+            "config_exists": self.config_path.is_file(),
+        }
+
+    def apply_calibration(self, **changes: float) -> None:
+        """Swap in new geometry and rebuild everything derived from it.
+
+        The planner caches a :class:`BoardMap` and the graveyard slots, so it
+        has to be rebuilt or the dashboard would show new numbers while moves
+        were still planned against the old ones.
+        """
+        geo = dataclasses.replace(self.cfg.geometry, **changes)
+        self.cfg = dataclasses.replace(self.cfg, geometry=geo)
+        self.session.cfg = self.cfg
+        self.session.planner = Planner(self.cfg)
+
+    def persist_calibration(self) -> Path:
+        """Merge the calibrated numbers into config.json, leaving the rest alone.
+
+        Writes through a temporary file so an interrupted write cannot leave a
+        half-written config behind, and validates the merged document before
+        replacing anything.
+        """
+        path = self.config_path
+        data: dict[str, Any] = {}
+        if path.is_file():
+            loaded = json.loads(path.read_text())
+            if not isinstance(loaded, dict):
+                raise ValueError(f"{path} does not contain a JSON object")
+            data = loaded
+        section = data.setdefault("geometry", {})
+        if not isinstance(section, dict):
+            raise ValueError(f"{path}: 'geometry' must be an object")
+        geo = self.cfg.geometry
+        section["a1_center_x_mm"] = geo.a1_center_x_mm
+        section["a1_center_y_mm"] = geo.a1_center_y_mm
+        section["piece_diameter_mm"] = geo.piece_diameter_mm
+        # Refuse to write anything the server could not load again.
+        Config.from_dict(data)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n")
+        tmp.replace(path)
+        return path
+
     def snapshot(self) -> dict[str, Any]:
         return {
             "game": self.session.state_wire(),
@@ -153,6 +241,7 @@ class Service:
                 "travel_mm_per_s": round(self.cfg.motion.travel_mm_per_s, 2),
             },
             "routing": dataclasses.asdict(self.cfg.routing),
+            "calibration": self.calibration_wire(),
             "connection": {
                 "host": self.cfg.board.host,
                 "port": self.cfg.board.port,
@@ -163,9 +252,10 @@ class Service:
         }
 
 
-def create_app(config: Config | None = None) -> FastAPI:
-    cfg = config or Config.load()
-    service = Service(cfg)
+def create_app(config: Config | None = None,
+               config_path: str | os.PathLike[str] | None = None) -> FastAPI:
+    cfg = config or Config.load(config_path)
+    service = Service(cfg, config_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -224,7 +314,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             "ok": True,
             "protocol": protocol.PROTOCOL_VERSION,
             "connected": service.link.connected,
-            "simulated": cfg.simulate,
+            "simulated": service.cfg.simulate,
         }
 
     @app.get("/api/state")
@@ -233,7 +323,71 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.get("/api/config")
     async def get_config() -> dict[str, Any]:
-        return cfg.to_dict()
+        return service.cfg.to_dict()
+
+    # ------------------------------------------------------- calibration
+
+    @app.get("/api/calibration")
+    async def get_calibration() -> dict[str, Any]:
+        return service.calibration_wire()
+
+    @app.post("/api/calibration")
+    async def set_calibration(body: CalibrationBody) -> dict[str, Any]:
+        if service.session.busy:
+            raise HTTPException(409, detail={
+                "code": "busy",
+                "message": "a move is running; calibrating now would move the "
+                           "goalposts mid-plan",
+            })
+        changes = {
+            key: value
+            for key, value in (
+                ("a1_center_x_mm", body.a1_center_x_mm),
+                ("a1_center_y_mm", body.a1_center_y_mm),
+                ("piece_diameter_mm", body.piece_diameter_mm),
+            )
+            if value is not None
+        }
+        if not changes:
+            raise HTTPException(422, detail={
+                "code": "nothing_to_do",
+                "message": "send at least one of a1_center_x_mm, "
+                           "a1_center_y_mm or piece_diameter_mm",
+            })
+        before = service.calibration_wire()
+        service.apply_calibration(**changes)
+
+        saved_to: str | None = None
+        if body.persist:
+            try:
+                saved_to = str(service.persist_calibration())
+            except (OSError, ValueError) as exc:
+                # The live numbers are already applied and still correct; only
+                # the write failed, so say so rather than rolling back.
+                service.session.log(
+                    "error", "session",
+                    f"calibration applied but not saved: {exc}",
+                )
+                raise HTTPException(500, detail={
+                    "code": "not_saved",
+                    "message": f"calibration applied but config.json could not "
+                               f"be written: {exc}",
+                }) from exc
+
+        now = service.calibration_wire()
+        changed = ", ".join(
+            f"{key} {before[key]} -> {now[key]}" for key in changes
+        )
+        service.session.log("info", "session", f"calibration: {changed}")
+        if now["diagonal_clearance_mm"] <= 0:
+            service.session.log(
+                "warning", "session",
+                f"diagonal clearance is now {now['diagonal_clearance_mm']} mm: "
+                "a carried piece will foul its neighbours",
+            )
+        service._broadcast({"type": "snapshot", **service.snapshot()})
+        return {"calibration": now, "saved_to": saved_to,
+                "geometry": describe_geometry(service.cfg.geometry)}
 
     # ------------------------------------------------------ the connection
 
@@ -308,7 +462,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(422, detail={
                 "code": "bad_square", "message": str(exc)}) from exc
-        x, y = BoardMap(cfg.geometry).center(cell)
+        x, y = BoardMap(service.cfg.geometry).center(cell)
         result = await awrap(service.link.goto(x, y, body.speed))
         return {"result": result.to_wire(), "device": service.session.device_wire()}
 
@@ -477,7 +631,7 @@ def main(argv: list[str] | None = None) -> int:
         print("uvicorn is not installed. Run: pip install -e '.[server]'")
         return 1
 
-    app = create_app(cfg)
+    app = create_app(cfg, args.config)
     app.state.service.time_scale = args.time_scale
     target = ("the virtual board" if cfg.simulate
               else f"{cfg.board.host}:{cfg.board.port}")

@@ -128,6 +128,20 @@ export interface GeometryWire {
   unreachable_cells: string[]
 }
 
+export interface CalibrationWire {
+  a1_center_x_mm: number
+  a1_center_y_mm: number
+  piece_diameter_mm: number
+  square_mm: number
+  diagonal_clearance_mm: number
+  h8_center_mm: [number, number]
+  unreachable_cells: string[]
+  /** Compiled into the firmware: shown for reference, not editable here. */
+  steps_per_mm: number
+  config_path: string
+  config_exists: boolean
+}
+
 export interface MotionWire {
   steps_per_mm: number
   carry_steps_per_s: number
@@ -158,6 +172,7 @@ export interface Snapshot {
   game: GameWire
   device: DeviceWire
   geometry: GeometryWire
+  calibration: CalibrationWire
   motion: MotionWire
   routing: RoutingWire
   connection: { host: string; port: number; simulate: boolean; time_scale: number }

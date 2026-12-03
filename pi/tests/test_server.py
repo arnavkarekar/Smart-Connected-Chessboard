@@ -160,3 +160,115 @@ def test_disconnecting_stops_moves(client):
     response = client.post("/api/game/move", json={"move": "e4"})
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "disconnected"
+
+
+# ------------------------------------------------------------- calibration
+
+
+@pytest.fixture
+def cal_client(fast_cfg, tmp_path):
+    """A client whose calibration writes to a throwaway config.json."""
+    app = create_app(dataclasses.replace(fast_cfg, simulate=True),
+                     tmp_path / "config.json")
+    with TestClient(app) as c:
+        app.state.service.time_scale = 400.0
+        c.post("/api/board/connect", json={"simulate": True,
+                                           "time_scale": 400.0})
+        yield c
+
+
+def test_calibration_reports_the_current_numbers(cal_client):
+    body = cal_client.get("/api/calibration").json()
+    assert body["a1_center_x_mm"] == 82.0
+    assert body["a1_center_y_mm"] == 82.0
+    assert body["piece_diameter_mm"] == 22.0
+    # 40 / sqrt(2) - 22
+    assert body["diagonal_clearance_mm"] == 6.28
+    assert body["h8_center_mm"] == [362.0, 362.0]
+    assert body["steps_per_mm"] == 80.0
+    assert body["config_exists"] is False
+
+
+def test_calibrating_a1_moves_where_squares_are(cal_client):
+    cal_client.post("/api/calibration", json={"a1_center_x_mm": 84.5,
+                                              "a1_center_y_mm": 81.0})
+    body = cal_client.get("/api/state").json()
+    assert body["geometry"]["a1_center_mm"] == [84.5, 81.0]
+    assert body["calibration"]["h8_center_mm"] == [364.5, 361.0]
+
+
+def test_calibration_changes_what_goto_square_targets(cal_client):
+    cal_client.post("/api/calibration", json={"a1_center_x_mm": 92.0,
+                                              "a1_center_y_mm": 92.0})
+    cal_client.post("/api/board/goto-square", json={"square": "a1"})
+    state = cal_client.get("/api/state").json()
+    assert state["device"]["state"]["x"] == pytest.approx(92.0, abs=0.51)
+    assert state["device"]["state"]["y"] == pytest.approx(92.0, abs=0.51)
+
+
+def test_piece_diameter_drives_the_clearance_readout(cal_client):
+    body = cal_client.post("/api/calibration",
+                           json={"piece_diameter_mm": 30.0}).json()
+    assert body["calibration"]["diagonal_clearance_mm"] == -1.72
+
+
+def test_calibration_persists_to_config_json(cal_client, tmp_path):
+    import json as _json
+    body = cal_client.post("/api/calibration",
+                           json={"a1_center_x_mm": 83.25}).json()
+    path = tmp_path / "config.json"
+    assert body["saved_to"] == str(path)
+    saved = _json.loads(path.read_text())
+    assert saved["geometry"]["a1_center_x_mm"] == 83.25
+    # the other two are written alongside it, so a restart is self-consistent
+    assert saved["geometry"]["piece_diameter_mm"] == 22.0
+
+
+def test_calibration_leaves_the_rest_of_config_json_alone(cal_client, tmp_path):
+    import json as _json
+    path = tmp_path / "config.json"
+    path.write_text(_json.dumps({
+        "board": {"host": "chessboard.local", "port": 3232},
+        "geometry": {"square_mm": 40.0, "a1_center_x_mm": 82.0},
+        "engine": {"level": 4},
+    }))
+    cal_client.post("/api/calibration", json={"a1_center_x_mm": 85.0})
+    saved = _json.loads(path.read_text())
+    assert saved["board"] == {"host": "chessboard.local", "port": 3232}
+    assert saved["engine"] == {"level": 4}
+    assert saved["geometry"]["square_mm"] == 40.0
+    assert saved["geometry"]["a1_center_x_mm"] == 85.0
+
+
+def test_calibration_can_skip_persisting(cal_client, tmp_path):
+    body = cal_client.post("/api/calibration",
+                           json={"a1_center_x_mm": 90.0,
+                                 "persist": False}).json()
+    assert body["saved_to"] is None
+    assert not (tmp_path / "config.json").exists()
+    assert cal_client.get("/api/calibration").json()["a1_center_x_mm"] == 90.0
+
+
+def test_an_empty_calibration_is_refused(cal_client):
+    response = cal_client.post("/api/calibration", json={})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "nothing_to_do"
+
+
+def test_a_nonsense_piece_diameter_is_refused(cal_client):
+    assert cal_client.post("/api/calibration",
+                           json={"piece_diameter_mm": 0}).status_code == 422
+    assert cal_client.post("/api/calibration",
+                           json={"a1_center_x_mm": -5}).status_code == 422
+
+
+def test_calibration_survives_a_restart(fast_cfg, tmp_path):
+    from chessboard.config import Config
+    app = create_app(dataclasses.replace(fast_cfg, simulate=True),
+                     tmp_path / "config.json")
+    with TestClient(app) as c:
+        c.post("/api/calibration", json={"a1_center_x_mm": 86.75,
+                                         "piece_diameter_mm": 24.0})
+    reloaded = Config.load(tmp_path / "config.json")
+    assert reloaded.geometry.a1_center_x_mm == 86.75
+    assert reloaded.geometry.piece_diameter_mm == 24.0

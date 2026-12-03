@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { PageContainer } from '@/components/layout/PageContainer'
+import { CalibrationCard } from '@/components/board/CalibrationCard'
 import { ConnectionCard } from '@/components/board/ConnectionCard'
 import { GantryView } from '@/components/board/GantryView'
 import { JogPad } from '@/components/board/JogPad'
@@ -110,6 +111,8 @@ export default function Board() {
         </div>
 
         <div className="space-y-5">
+          <CalibrationCard />
+
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2 text-sm">

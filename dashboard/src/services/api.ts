@@ -6,7 +6,7 @@
  * answers those with 409 or 503 and a machine-readable code. `ApiError` carries
  * that through to the UI instead of flattening it to "request failed".
  */
-import type { MoveWire, PlanWire, Snapshot } from '@/types/api'
+import type { CalibrationWire, MoveWire, PlanWire, Snapshot } from '@/types/api'
 
 export class ApiError extends Error {
   constructor(
@@ -127,6 +127,10 @@ export class BoardApi {
     return this.post<unknown>('/api/board/goto-square', { square })
   }
 
+  gotoPoint(x: number, y: number, speed: 'carry' | 'travel' = 'travel') {
+    return this.post<unknown>('/api/board/goto', { x, y, speed })
+  }
+
   magnet(on: boolean) {
     return this.post<unknown>('/api/board/magnet', { on })
   }
@@ -137,6 +141,24 @@ export class BoardApi {
 
   injectFault(after = 1) {
     return this.post<unknown>(`/api/board/fault?after=${after}`)
+  }
+
+  // ------------------------------------------------------------ calibration
+
+  calibration() {
+    return this.call<CalibrationWire>('/api/calibration')
+  }
+
+  calibrate(body: {
+    a1_center_x_mm?: number
+    a1_center_y_mm?: number
+    piece_diameter_mm?: number
+    persist?: boolean
+  }) {
+    return this.post<{ calibration: CalibrationWire; saved_to: string | null }>(
+      '/api/calibration',
+      body,
+    )
   }
 
   // --------------------------------------------------------------- the game

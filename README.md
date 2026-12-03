@@ -69,11 +69,26 @@ cd dashboard && npm run dev     # → http://localhost:5173
    python -m chessboard.server --host chessboard.local
    ```
    or connect from the dashboard's **Board** page.
-4. **Set the origin.** Homing ships disabled (see `docs/MOTION.md`), so park the
-   head over the home corner by hand and press *Set origin here*.
-5. Check the calibration: **Board → park the head over a square**. Type a few
-   squares and make sure the magnet sits dead centre. If it does not, adjust
-   `a1_center_x_mm` / `a1_center_y_mm` in the Pi's config.
+4. **Calibrate**, on the **Board** page's *Calibration* panel. It walks the
+   four checks in the order that makes each one meaningful:
+
+   1. **Origin.** Homing ships disabled (see `docs/MOTION.md`), so park the
+      head over the home corner by hand and press *Set origin here*. Every
+      power-up needs this, and the travel limits are measured from it.
+   2. **Scale.** Send the head 400 mm and measure what it actually travelled.
+      Steps/mm is compiled into the firmware, so the panel reports rather than
+      edits: a mismatch means fixing `MICROSTEPS`, `PULLEY_TEETH` or
+      `BELT_PITCH_MM` in `firmware/chessboard_fw/config.h` and reflashing.
+   3. **Square alignment.** Park over a1, e4 and h8 and nudge a1's centre until
+      the magnet sits dead centre, or type the measured error and let it do the
+      arithmetic. a1 and h8 off the same way is this number; a1 right and h8
+      drifting is the scale.
+   4. **Piece base.** Calipers on a real base. It does not affect motion — it
+      drives the diagonal clearance figure, which goes negative before a
+      carried piece starts clipping its neighbours.
+
+   Changes apply immediately and are written to the Pi's `config.json`, so they
+   survive a restart. Nothing here needs a reflash except the scale.
 
 ## Command line
 
@@ -116,7 +131,7 @@ pi/chess_tracker/  the rules engine, copied from "Chessboard Software"
 dashboard/src/
   context/BoardContext.tsx   the one place that talks to the Pi
   services/api.ts            typed REST client
-  components/board/          gantry view, plan view, jog pad, logs
+  components/board/          gantry view, plan view, jog pad, calibration, logs
   pages/Play.tsx             the game
   pages/Board.tsx            the machine
 ```
@@ -124,7 +139,7 @@ dashboard/src/
 ## Tests
 
 ```bash
-cd pi && python -m pytest        # 105 tests
+cd pi && python -m pytest        # 115 tests
 cd dashboard && npm run typecheck
 arduino-cli compile --fqbn esp32:esp32:esp32s3 --warnings all firmware/chessboard_fw
 ```
