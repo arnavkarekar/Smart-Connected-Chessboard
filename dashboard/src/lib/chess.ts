@@ -36,6 +36,29 @@ export function findKingInCheck(chess: Chess): Square | null {
   return null
 }
 
+/**
+ * A Chess for a position that may not be legal.
+ *
+ * The sandbox can reach positions the rules cannot -- a king taken off the
+ * board is the obvious one -- and chess.js refuses to load those at all. The
+ * board still has to draw, so fall back to a game that parses. Only the
+ * legality helpers lose their meaning, and in the sandbox nothing asks them.
+ */
+export function chessFromFen(fen: string): Chess {
+  try {
+    return new Chess(fen)
+  } catch {
+    try {
+      // Skip validation: the pieces are what matters for drawing.
+      const chess = new Chess()
+      chess.load(fen, { skipValidation: true })
+      return chess
+    } catch {
+      return new Chess()
+    }
+  }
+}
+
 /** Replay a list of SAN moves so the move list and board history work locally. */
 export function replay(sans: string[], startFen = DEFAULT_POSITION): { chess: Chess; history: Move[] } {
   const chess = new Chess(startFen)

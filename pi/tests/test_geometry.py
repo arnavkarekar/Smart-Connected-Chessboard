@@ -80,14 +80,30 @@ def test_graveyard_fills_from_the_outside_in(cfg):
     assert middleness(first) >= middleness(last)
 
 
-def test_retreat_always_points_away_from_the_board_centre(cfg):
+def test_every_cell_gets_a_retreat_that_stays_in_bounds(cfg):
     bm = BoardMap(cfg.geometry)
-    bx, by = bm.board_center()
     for cell in bm.cells():
         cx, cy = bm.center(cell)
         rx, ry = bm.retreat_offset(cell)
         assert (rx, ry) != (0.0, 0.0), f"{cell} got no retreat"
         assert bm.in_envelope(cx + rx, cy + ry), f"{cell} retreats out of bounds"
+
+
+def test_retreat_points_away_from_the_centre_where_it_can(cfg):
+    """Outward, as long as outward stays under a tile.
+
+    For the squares in the middle it always does. For an edge square it does
+    not -- outward from a1 is off the board towards the frame -- and there
+    staying under a tile wins, because the end of the travel is what breaks a
+    motor.
+    """
+    bm = BoardMap(cfg.geometry)
+    bx, by = bm.board_center()
+    inner = [c for c in bm.cells()
+             if c.is_square and 1 <= c.file <= 6 and 1 <= c.rank <= 6]
+    for cell in inner:
+        cx, cy = bm.center(cell)
+        rx, ry = bm.retreat_offset(cell)
         before = math.dist((cx, cy), (bx, by))
         after = math.dist((cx + rx, cy + ry), (bx, by))
         assert after >= before - 1e-6, f"{cell} retreated toward the centre"
@@ -147,17 +163,18 @@ def test_a_retreat_does_not_park_on_a_neighbouring_piece(cfg):
     assert _neighbour_landed_on(bm, cell, offset) == free
 
 
-def test_a_retreat_still_heads_outward_when_nothing_is_near(cfg):
-    """With the board empty it behaves as it always did: away from the middle."""
+def test_a_retreat_from_the_middle_heads_outward_a_full_square(cfg):
+    """Room on all sides: the full square away from the middle, as before."""
     bm = BoardMap(cfg.geometry)
-    for name in ("a1", "h1", "a8", "h8"):
+    bx, by = bm.board_center()
+    for name in ("d4", "e5", "c6", "f3"):
         cell = Cell.from_square_name(name)
         cx, cy = bm.center(cell)
-        bx, by = bm.board_center()
         rx, ry = bm.retreat_offset(cell, set())
-        # The retreat must increase the distance from the board centre.
-        before = (cx - bx) ** 2 + (cy - by) ** 2
-        after = (cx + rx - bx) ** 2 + (cy + ry - by) ** 2
+        assert math.isclose(math.hypot(rx, ry), cfg.geometry.retreat_scale_mm,
+                            rel_tol=1e-3), name
+        before = math.dist((cx, cy), (bx, by))
+        after = math.dist((cx + rx, cy + ry), (bx, by))
         assert after > before, name
 
 
@@ -173,3 +190,49 @@ def test_a_retreat_from_a_fully_surrounded_piece_still_happens(cfg):
     rx, ry = bm.retreat_offset(cell, crowd)
     assert (rx, ry) != (0.0, 0.0)
     assert bm.in_envelope(*[a + b for a, b in zip(bm.center(cell), (rx, ry))])
+
+
+def test_a_retreat_never_leaves_the_playing_area(cfg):
+    """Running into the end of the travel is what damages a motor."""
+    bm = BoardMap(cfg.geometry)
+    for cell in bm.cells():
+        if not cell.is_square:
+            continue
+        cx, cy = bm.center(cell)
+        # Worst case: hemmed in on every side, so it cannot take the easy way.
+        crowd = {
+            Cell(cell.file + dx, cell.rank + dy)
+            for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+            if not (dx == 0 and dy == 0)
+        }
+        for occupied in (set(), crowd):
+            rx, ry = bm.retreat_offset(cell, occupied)
+            assert bm.under_tile(cx + rx, cy + ry), (cell, occupied and "crowded")
+
+
+def test_a_retreat_from_a_corner_stays_on_the_board(cfg):
+    """a1 at the start of a game: three neighbours taken, frame on two sides."""
+    bm = BoardMap(cfg.geometry)
+    cell = Cell.from_square_name("a1")
+    cx, cy = bm.center(cell)
+    taken = {Cell.from_square_name(n) for n in ("a2", "b1", "b2")}
+    rx, ry = bm.retreat_offset(cell, taken)
+    assert bm.under_tile(cx + rx, cy + ry)
+    assert math.hypot(rx, ry) > 0.0
+
+
+def test_a_retreat_beside_a_piece_stops_short_of_it(cfg):
+    """Half a square when the landing spot is taken: between, not on top."""
+    bm = BoardMap(cfg.geometry)
+    cell = Cell.from_square_name("d4")
+    crowd = {
+        Cell(cell.file + dx, cell.rank + dy)
+        for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+        if not (dx == 0 and dy == 0)
+    }
+    rx, ry = bm.retreat_offset(cell, crowd)
+    # Clear of the piece it released, and short of every neighbour's centre.
+    assert math.hypot(rx, ry) >= cfg.geometry.square_mm * 0.3
+    cx, cy = bm.center(cell)
+    for other in crowd:
+        assert math.dist((cx + rx, cy + ry), bm.center(other)) > 10.0

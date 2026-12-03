@@ -137,8 +137,12 @@ class Routing:
     #: "route" -- never evacuate; fail if no clear centre-line route exists
     #: "evacuate" -- always clear the straight corridor and move blockers aside
     strategy: str = "auto"
-    #: Prefer the off-board ring over real squares when parking a piece.
-    prefer_margin_parking: bool = True
+    #: Prefer the off-board ring over real squares when parking a blocker.
+    #: Off: the ring is at the outer end of the travel, close to the frame,
+    #: and a piece only moved aside for a moment does not need to go there.
+    #: An empty square is just as good and keeps the head over the board.
+    #: Captures still go to the ring -- that is where the graveyard is.
+    prefer_margin_parking: bool = False
     #: Let ordinary moves detour through the off-board ring. Off by default: it
     #: finds clear routes right around the board, but they are long, slow and
     #: run through where captured pieces sit. With it off, a blocked knight

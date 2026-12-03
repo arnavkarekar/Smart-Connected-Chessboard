@@ -53,7 +53,9 @@ def test_preview_shows_the_knight_evacuation(client):
     labels = [s["label"] for s in body["plan"]["steps"]]
     assert "aside" in labels[0]
     assert body["plan"]["needs_operator"] is False
-    assert body["plan"]["segment_count"] == 15
+    # Shorter than it used to be: the knight's pawn now steps aside onto a
+    # nearby square instead of making the trip out to the ring and back.
+    assert body["plan"]["segment_count"] == 13
 
 
 def test_an_injected_fault_rejects_the_move_and_keeps_the_position(client):
@@ -406,11 +408,11 @@ def _head_cell(client):
                + (bm.center(c)[1] - state["y"]) ** 2)
 
 
-def test_the_head_parks_off_the_board_after_a_move(client):
+def test_the_head_parks_under_a_tile_after_a_move(client):
+    """Never out on the ring: that is the end of the travel, near the frame."""
     client.post("/api/game/move", json={"move": "e4"})
     cell = _head_cell(client)
-    # Off-board: one of the ring cells, so never on a square a piece can use.
-    assert cell.file < 0 or cell.file > 7 or cell.rank < 0 or cell.rank > 7, cell
+    assert cell.is_square, cell
 
 
 def test_the_head_never_parks_on_a_piece(client):
@@ -420,6 +422,17 @@ def test_the_head_never_parks_on_a_piece(client):
     service = client.app.state.service
     occupied = service.session.planner.occupancy(service.session.game.current)
     assert _head_cell(client) not in occupied
+
+
+def test_the_head_stays_under_a_tile_all_game(client):
+    """Every resting place, every move, inside the playing area."""
+    from chessboard.geometry import BoardMap
+    service = client.app.state.service
+    bm = BoardMap(service.cfg.geometry)
+    for move in ("e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Bxc6", "dxc6"):
+        client.post("/api/game/move", json={"move": move})
+        state = client.get("/api/state").json()["device"]["state"]
+        assert bm.under_tile(state["x"], state["y"]), (move, state)
 
 
 def test_the_head_does_not_sit_on_a1(client):

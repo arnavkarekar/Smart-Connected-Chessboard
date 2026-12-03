@@ -102,7 +102,8 @@ cd dashboard && npm run dev     # → http://localhost:5173
 ## Sandbox
 
 Move any piece to any square, rules ignored — for trying the mechanism out
-rather than playing. It is the **Sandbox** card on the Board page, or:
+rather than playing. It has its own page at **/sandbox**: drag a piece on the
+board, or type two squares. Or:
 
 ```bash
 curl -X POST localhost:8000/api/game/move-piece \
@@ -115,6 +116,11 @@ lines, anything in the way is parked and put back, and a piece already on the
 destination goes to the graveyard the same as a capture. The tracked position
 is updated to match, so routing stays correct for whatever you do next. It is
 not a game, so no history is kept and there is nothing to undo or export.
+
+A sandbox position can be one the rules cannot reach — a king can be captured —
+and chess.js refuses to load those at all. The board falls back to drawing the
+pieces without them, so nothing crashes, but the check and legality readouts on
+the Play page mean nothing until the position is reset.
 
 ## Stopping it
 
@@ -173,7 +179,7 @@ dashboard/src/
 ## Tests
 
 ```bash
-cd pi && python -m pytest        # 141 tests
+cd pi && python -m pytest        # 146 tests
 cd dashboard && npm run typecheck
 arduino-cli compile --fqbn esp32:esp32:esp32s3 --warnings all firmware/chessboard_fw
 ```

@@ -434,7 +434,7 @@ class _Context:
                 c for leg in route.legs for c in leg.cells(include_start=True)
             }
             for blocker in route.blockers:
-                park = self.choose_park(blocker, protected)
+                park = self.choose_park(blocker, protected, src=src, dst=dst)
                 moved = self.occ[blocker]
                 self.transfer(
                     plan, blocker, park, moved,
@@ -484,14 +484,26 @@ class _Context:
                 depth=depth + 1,
             )
 
-    def choose_park(self, blocker: Cell, protected: set[Cell]) -> Cell:
+    def choose_park(
+        self, blocker: Cell, protected: set[Cell], *, src: Cell, dst: Cell,
+    ) -> Cell:
         """Where to put a piece that is in the way.
 
-        Candidates are scored on whether they are off the board (preferred, so
-        the position stays readable while the move runs), how far the detour
-        is, and whether the piece can get back afterwards. A park spot is only
-        accepted if the route to it is completely clear -- clearing the way for
-        a piece that is itself clearing the way gets out of hand fast.
+        Candidates are scored on which side of the board edge they are
+        (``routing.prefer_margin_parking``, off by default, so a piece moved
+        aside for a moment stays on a square and the head stays over the
+        board), how far the detour is, and whether the piece can get back
+        afterwards. A park spot is only accepted if the route to it is
+        completely clear -- clearing the way for a piece that is itself
+        clearing the way gets out of hand fast.
+
+        The route home is checked against the board **as it will be when the
+        piece goes home**, not as it is now: by then the piece this is all for
+        has left ``src`` and is standing on ``dst``. Checking against the board
+        as it is now reads one square as blocked that will be clear and, worse,
+        one as clear that will be blocked -- and a park spot the piece cannot
+        get back from fails the whole move late, after the gantry has already
+        carried things around.
         """
         occupied = set(self.occ)
         prefer_margin = self.cfg.routing.prefer_margin_parking
@@ -507,16 +519,25 @@ class _Context:
         pool.sort(key=lambda c: math.dist(self.bmap.center(c), (bx, by)))
 
         for cell in pool[:40]:
+            # Check the route under the same rule the move itself will use.
+            # A square-to-square park is not allowed through the ring, so
+            # approving it here with the ring available would hand back a spot
+            # the transfer then cannot reach without clearing the way again.
+            margin_ok = self.cfg.routing.use_margin_for_routing or not (
+                blocker.is_square and cell.is_square
+            )
             out = plan_route(
                 self.bmap, blocker, cell, occupied, self.cfg.routing,
-                allow_margin=True,
+                allow_margin=margin_ok,
             )
             if out is None or not out.is_clear:
                 continue
+            # src empties, dst fills, this piece is the one on the move, and
+            # every other blocker is assumed to be home again by then.
+            later = (occupied - {blocker, src}) | {cell, dst}
             back = plan_route(
-                self.bmap, cell, blocker,
-                (occupied - {blocker}) | {cell}, self.cfg.routing,
-                allow_margin=True,
+                self.bmap, cell, blocker, later, self.cfg.routing,
+                allow_margin=margin_ok,
             )
             if back is None or not back.is_clear:
                 continue

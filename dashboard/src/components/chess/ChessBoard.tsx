@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Chessboard } from 'react-chessboard'
-import { Chess, type Square } from 'chess.js'
+import { type Square } from 'chess.js'
 import { useSettings } from '@/context/SettingsContext'
 import { BOARD_THEMES, PIECE_SETS } from '@/lib/boardThemes'
-import { isPromotionMove } from '@/lib/chess'
+import { chessFromFen, isPromotionMove } from '@/lib/chess'
 import type { MoveInput } from '@/types/game'
 import type { BoardOrientation, PieceColor } from '@/types/game'
 import { cn } from '@/lib/utils'
 import { PromotionDialog } from './PromotionDialog'
 
-export type Movable = PieceColor | 'both' | 'none'
+/**
+ * Who may move. `free` is the sandbox: any piece, any square, either colour,
+ * whosever turn it is -- the rules are not consulted at all.
+ */
+export type Movable = PieceColor | 'both' | 'none' | 'free'
 
 export interface ChessBoardProps {
   id: string
@@ -32,22 +36,27 @@ const CHECK = 'radial-gradient(circle, rgba(239, 68, 68, 0.95) 0%, rgba(239, 68,
 
 export function ChessBoard({ id, fen, orientation, movable, onMove, lastMove, checkSquare, pendingMove, className }: ChessBoardProps) {
   const { settings } = useSettings()
-  const chess = useMemo(() => new Chess(fen), [fen])
+  const chess = useMemo(() => chessFromFen(fen), [fen])
   const turn = chess.turn() as PieceColor
   const [selected, setSelected] = useState<Square | null>(null)
   const [promotion, setPromotion] = useState<{ from: Square; to: Square } | null>(null)
 
   useEffect(() => setSelected(null), [fen, movable])
 
-  const canMoveTurn = movable === 'both' || movable === turn
+  const free = movable === 'free'
+  const canMoveTurn = free || movable === 'both' || movable === turn
   const targets = useMemo(
-    () => (selected && canMoveTurn ? chess.moves({ square: selected, verbose: true }) : []),
-    [chess, selected, canMoveTurn],
+    () =>
+      selected && canMoveTurn && !free
+        ? chess.moves({ square: selected, verbose: true })
+        : [],
+    [chess, selected, canMoveTurn, free],
   )
 
   const tryMove = (from: Square, to: Square) => {
     if (!onMove || !canMoveTurn) return false
-    if (isPromotionMove(chess, from, to)) {
+    // Free moves are not chess moves, so there is no promotion to ask about.
+    if (!free && isPromotionMove(chess, from, to)) {
       setPromotion({ from, to })
       setSelected(null)
       return false
@@ -60,6 +69,15 @@ export function ChessBoard({ id, fen, orientation, movable, onMove, lastMove, ch
   const onSquareClick = ({ square, piece }: { square: string; piece: { pieceType: string } | null }) => {
     if (!canMoveTurn) return
     const sq = square as Square
+    if (free) {
+      // Pick a piece up, then put it anywhere -- including on top of another.
+      if (selected && selected !== sq) {
+        tryMove(selected, sq)
+        return
+      }
+      setSelected(piece && selected !== sq ? sq : null)
+      return
+    }
     if (selected && targets.some((m) => m.to === sq)) {
       tryMove(selected, sq)
       return

@@ -114,30 +114,65 @@ whichever of the eight directions it takes, the magnet ends up over the
 neighbouring cell — and if a piece is standing there, the magnet arrives on top
 of it and can drag it when the next move starts.
 
-So the direction is chosen from what is actually around the square: empty
-neighbours first, and among those the one pointing furthest from the middle of
-the board. With nothing nearby that is the plain outward diagonal it has always
-been — (−28.3, −28.3) from a1, (0, −40) from e1 — but in a crowded corner it
-takes the one gap that is left. Boxed in on all eight sides it still retreats,
-because getting off the piece matters more than where it goes.
+Three things decide the direction, in this order.
+
+**Stay under a tile.** The envelope is wider than the board — it has to be, or
+the graveyard ring would be out of reach — but the far end of that travel is
+where the carriage meets the frame, and running into the end of travel is what
+damages a motor. The playing area is −20…300 mm inside an envelope of
+−82…362 mm, so a retreat that stays under a tile keeps a wide margin on every
+side. This outranks everything else.
+
+**Keep off other pieces.** Where the neighbour is occupied the retreat stops
+half way instead, between the two, touching neither.
+
+**Then go as far as it can, outward.** With room on all sides that is the full
+square away from the middle of the board: what it has always done, and still
+the best place to wait. Boxed in on all eight sides it still retreats, because
+getting off the piece matters more than where it goes.
+
+From a1 with a2, b1 and b2 occupied that comes out as (−14.1, −14.1): half a
+square, still under a1's own tile. From d4 with room it is the full
+(−28.3, −28.3). Across every square on the board, empty and crowded, no retreat
+comes within 68 mm of a travel limit.
+
+A release in the **graveyard** is the one case that cannot stay under a tile,
+because the graveyard is not under the board. Those retreats run inward, toward
+the playing area and away from the frame.
 
 ### Waiting between moves
 
-Once a move is committed the head is sent to a free cell on the off-board ring.
-Waiting on an occupied square is the one choice with consequences: the magnet
-sits over a piece, and if it is energised by accident — or the next move opens
-with a diagonal that clips it — that piece moves when nobody asked it to. a1 is
-the worst of them, being both where the origin is set and where a rook stands.
+Once a move is committed the head is sent to the nearest free **square**, not
+out to the ring. Waiting on an occupied square is the one choice with
+consequences — the magnet sits over a piece, and if it is energised by accident
+that piece moves when nobody asked it to — but the ring is no answer, because
+the ring is at the outer end of the travel. An empty square is clear of pieces
+and leaves a wide margin from the limits, so during a game the head never
+leaves the board.
 
-The ring is preferred over an empty square because it is never part of the
-playing area, so it stays clear however the game goes. It doubles as the
-graveyard, but it has 36 cells against at most 30 captured pieces, so some of it
-is always free.
+a1 is kept out of it even when empty: it is where the origin gets set, and
+finding the head sat on it is exactly the thing that makes you wonder whether
+the board is where it thinks it is.
 
 Parking happens **after** the move is committed and cannot fail it. The pieces
 have already moved by the time it runs, so a park that cannot complete — board
 busy, link dropped — must not turn a move that physically happened into a
 rejected one. It is tidying, not part of the move.
+
+### Moving a piece out of the way
+
+A piece blocking a route is carried aside and put back afterwards. It goes to a
+nearby **square** too (`routing.prefer_margin_parking`, off by default) rather
+than making the trip out to the ring and back — shorter, and it keeps the head
+over the board. Captures still go to the ring; that is where the graveyard is.
+
+The spot is only accepted if the route out **and the route home** are clear,
+and the route home is checked against the board as it will be when the piece
+goes home: by then the piece this is all for has left its square and is
+standing on its destination. Checking against the board as it is now reads one
+square as blocked that will be clear and, worse, one as clear that will be
+blocked — which fails the move late, after the gantry has already carried
+things around.
 
 ## CoreXY
 

@@ -8,6 +8,7 @@ import { SettingsProvider, useSettings } from '@/context/SettingsContext'
 
 const Play = lazy(() => import('@/pages/Play'))
 const Board = lazy(() => import('@/pages/Board'))
+const Sandbox = lazy(() => import('@/pages/Sandbox'))
 const SettingsPage = lazy(() => import('@/pages/Settings'))
 const NotFound = lazy(() => import('@/pages/NotFound'))
 
@@ -25,6 +26,7 @@ export default function App() {
             <Route element={<AppLayout />}>
               <Route index element={<Play />} />
               <Route path="board" element={<Board />} />
+              <Route path="sandbox" element={<Sandbox />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="*" element={<NotFound />} />
             </Route>

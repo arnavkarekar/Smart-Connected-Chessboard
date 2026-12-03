@@ -129,59 +129,83 @@ class BoardMap:
 
     # -------------------------------------------------------------- retreats
 
+    def under_tile(self, x: float, y: float, tol: float = 1e-6) -> bool:
+        """Is this point still underneath the 8x8 playing area?
+
+        The envelope is wider than the board -- it has to be, or the graveyard
+        ring would be out of reach -- but the far end of that travel is where
+        the carriage meets the frame. Staying under a tile keeps a comfortable
+        margin from the limits on every side, which is why it is worth
+        preferring even when the envelope would allow more.
+        """
+        g = self.geo
+        half = g.square_mm / 2.0
+        x0 = g.a1_center_x_mm - half
+        x1 = g.a1_center_x_mm + g.square_mm * 7.0 + half
+        y0 = g.a1_center_y_mm - half
+        y1 = g.a1_center_y_mm + g.square_mm * 7.0 + half
+        return (x0 - tol <= x <= x1 + tol) and (y0 - tol <= y <= y1 + tol)
+
+    # -------------------------------------------------------------- retreats
+
     def retreat_offset(
         self, cell: Cell, occupied: Collection[Cell] = (),
     ) -> tuple[float, float]:
-        """Where to run after releasing a piece: clear of everything near it.
+        """Where to run after releasing a piece.
 
-        The head carries nothing at this point, but the magnet is directly
-        over the piece it has just set down, and it has to get off it without
-        parking on top of one of its neighbours. A retreat is one square long,
-        so whichever of the eight directions it takes lands the magnet on the
-        neighbouring cell -- and if a piece is standing there, the magnet
-        arrives on top of it and can drag it when the next move starts.
+        It runs at travel speed, carrying nothing, and has two jobs: get the
+        magnet off the piece it just set down, and stop somewhere harmless.
+        Three things decide the direction, in this order.
 
-        So the direction is chosen by what is actually around the piece:
-        empty neighbours first, and among those the one pointing furthest from
-        the middle of the board, which keeps the head out of the busy part and
-        matches what it used to do when nothing was in the way.
+        **Stay under a tile.** A retreat that leaves the playing area heads for
+        the part of the travel where the carriage meets the frame, and running
+        into the end of travel is what damages a motor. Under a tile there is
+        a wide margin on every side, so this outranks everything else.
+
+        **Keep off other pieces.** A full retreat is one square long, so it
+        lands the magnet on the neighbouring cell -- and a piece standing there
+        gets a magnet parked on top of it. Where the neighbour is occupied the
+        retreat stops half way instead, between the two, touching neither.
+
+        **Then go as far as it can, outward.** With room on all sides that is
+        a full square away from the middle of the board: what it has always
+        done, and still the best place to wait.
         """
         cx, cy = self.center(cell)
         bx, by = self.board_center()
         dx, dy = cx - bx, cy - by
-        if abs(dx) < 1e-9 and abs(dy) < 1e-9:
-            dx, dy = 0.0, -1.0  # dead centre: just head for the near edge
-        outward = math.hypot(dx, dy)
-        ox_hat, oy_hat = (dx / outward, dy / outward) if outward else (0.0, -1.0)
+        span = math.hypot(dx, dy)
+        out_x, out_y = (dx / span, dy / span) if span else (0.0, -1.0)
 
         taken = set(occupied)
-        candidates: list[tuple[int, float, float, float]] = []
+        best: tuple[tuple[int, int, float, float], float, float] | None = None
         for step_x, step_y in _OCTANTS:
             norm = math.hypot(step_x, step_y)
             ux, uy = step_x / norm, step_y / norm
-            # One square along this direction is where the magnet ends up.
             neighbour = Cell(cell.file + step_x, cell.rank + step_y)
-            for scale in (1.0, 0.75, 0.5):
-                rx = ux * self.geo.retreat_scale_mm * scale
-                ry = uy * self.geo.retreat_scale_mm * scale
-                if self.in_envelope(cx + rx, cy + ry):
-                    break
-            else:
-                continue
-            clear = 0 if neighbour in taken else 1
-            # Ties go to the most outward direction, as before.
-            alignment = ux * ox_hat + uy * oy_hat
-            candidates.append((clear, alignment, rx, ry))
+            clear = neighbour not in taken
+            # Half way when a piece is standing in the landing spot.
+            reach = self.geo.retreat_scale_mm * (1.0 if clear else 0.5)
+            for scale in (1.0, 0.75, 0.5, 0.25):
+                rx, ry = ux * reach * scale, uy * reach * scale
+                if not self.in_envelope(cx + rx, cy + ry):
+                    continue
+                key = (
+                    1 if self.under_tile(cx + rx, cy + ry) else 0,
+                    1 if clear else 0,
+                    round(math.hypot(rx, ry), 3),
+                    round(ux * out_x + uy * out_y, 6),
+                )
+                if best is None or key > best[0]:
+                    best = (key, rx, ry)
 
-        if candidates:
-            _, _, rx, ry = max(candidates, key=lambda c: (c[0], c[1]))
-            return (round(rx, 3), round(ry, 3))
+        if best is not None:
+            return (round(best[1], 3), round(best[2], 3))
 
-        # Fully boxed in by the envelope: retreat inward rather than not at all.
-        tx, ty = self.clamp(cx - ox_hat * self.geo.square_mm * 0.5,
-                            cy - oy_hat * self.geo.square_mm * 0.5)
+        # Nothing fits at all: edge inward rather than stay on the piece.
+        tx, ty = self.clamp(cx - out_x * self.geo.square_mm * 0.5,
+                            cy - out_y * self.geo.square_mm * 0.5)
         return (round(tx - cx, 3), round(ty - cy, 3))
-
 
     # ----------------------------------------------------------- resting
 
@@ -199,12 +223,19 @@ class BoardMap:
         worst of them, because that is where the origin is set and where a
         rook stands at the start of a game.
 
-        The off-board ring is preferred over an empty square: it is never part
-        of the playing area, so it stays clear however the game goes. The ring
-        doubles as the graveyard, but it has 36 cells against at most 30
-        captured pieces, so some of it is always free.
+        It waits under an empty *tile*, not out on the ring. The ring would
+        always be clear of pieces, but it sits at the outer end of the travel,
+        near the frame, and that is where a motor gets hurt. An empty square
+        is clear of pieces too and leaves a wide margin from the limits on
+        every side, so during a game the head never leaves the board.
+
+        The nearest free square wins, because the less it travels to go and
+        wait, the less there is to go wrong. a1 is kept out of it even when
+        empty: it is where the origin gets set, and finding the head sat on it
+        is exactly the thing that makes you wonder whether the board is where
+        it thinks it is.
         """
-        taken = set(occupied)
+        taken = set(occupied) | {Cell(0, 0)}
         here = near if near is not None else self.board_center()
 
         def nearest(cells: list[Cell]) -> Cell | None:
@@ -216,7 +247,10 @@ class BoardMap:
                 return None
             return min(free, key=lambda c: math.dist(self.center(c), here))
 
-        return nearest(margin_ring(self.geo)) or nearest(list(self.cells()))
+        squares = [c for c in self.cells() if c.is_square]
+        # The ring is only a fallback, and a board with 64 squares and at most
+        # 32 pieces never needs it.
+        return nearest(squares) or nearest(margin_ring(self.geo))
 
 
 def margin_ring(geo: Geometry) -> list[Cell]:

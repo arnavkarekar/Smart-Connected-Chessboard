@@ -1,4 +1,4 @@
-import { CircuitBoard, Settings, Swords, type LucideIcon } from 'lucide-react'
+import { CircuitBoard, FlaskConical, Settings, Swords, type LucideIcon } from 'lucide-react'
 
 export interface NavItem {
   to: string
@@ -9,6 +9,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Play', icon: Swords },
   { to: '/board', label: 'Board', icon: CircuitBoard },
+  { to: '/sandbox', label: 'Sandbox', icon: FlaskConical },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
