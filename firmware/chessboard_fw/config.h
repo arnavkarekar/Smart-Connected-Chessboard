@@ -157,3 +157,20 @@ static const uint32_t PROGRESS_TICK_MS = 100;
 // If your belts are routed the other way, flip these two.
 #define INVERT_A 0
 #define INVERT_B 0
+
+/*
+ * Quarter turn of the whole frame.
+ *
+ * The mapping above was taken off the bench sketch, and it is right for the
+ * belt routing that sketch was built on. On the assembled board it came out
+ * rotated: a +Y command drove the head +X, +X drove it -Y, and so on round.
+ * That is a rotation, not a reflection -- INVERT_A and INVERT_B can mirror an
+ * axis but neither can turn one into the other -- so it needs its own switch.
+ *
+ *   1  dashboard +X goes right along the ranks, +Y goes up the files
+ *   0  the bench sketch's raw mapping
+ *
+ * If after this the board is mirrored rather than turned (a1 and h1 swapped,
+ * say) that IS a reflection: leave this at 1 and flip INVERT_A or INVERT_B.
+ */
+#define COREXY_ROTATE_90 1

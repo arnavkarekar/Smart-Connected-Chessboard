@@ -29,15 +29,65 @@ const STEPS = [0.5, 1, 5, 10, 40]
 /** Most a burst of key presses can add up to before it is capped, mm. */
 const CAP_MM = 50
 
-/** In capture order: along rank 1, then up the a file, then the far corner. */
+/**
+ * The four corner squares, described by where they sit rather than by their
+ * names -- a1 is NOT the home corner, which is off the board entirely, and
+ * calling it that is the quickest way to get the whole fit a square out.
+ */
 const CORNERS: { name: CornerName; help: string }[] = [
-  { name: 'a1', help: 'the home corner' },
-  { name: 'h1', help: 'same rank, +X' },
-  { name: 'a8', help: 'same file, +Y' },
-  { name: 'h8', help: 'the far corner' },
+  { name: 'a1', help: 'nearest home' },
+  { name: 'h1', help: '7 squares right of a1' },
+  { name: 'a8', help: '7 squares beyond a1' },
+  { name: 'h8', help: 'opposite a1' },
 ]
 
 type Captured = Partial<Record<CornerName, [number, number]>>
+
+/** Which square is which, and where home sits relative to them. */
+function CornerMap({ captured, next }: { captured: Captured; next?: CornerName }) {
+  const spots: { name: CornerName; cx: number; cy: number }[] = [
+    { name: 'a8', cx: 30, cy: 30 },
+    { name: 'h8', cx: 110, cy: 30 },
+    { name: 'a1', cx: 30, cy: 110 },
+    { name: 'h1', cx: 110, cy: 110 },
+  ]
+  return (
+    <svg viewBox="0 0 150 150" className="size-32 shrink-0" aria-hidden>
+      <rect x="15" y="15" width="110" height="110" rx="2"
+        className="fill-muted/40 stroke-border" strokeWidth="1.5" />
+      {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+        <g key={i} className="stroke-border" strokeWidth="0.5" opacity="0.6">
+          <line x1={15 + i * 13.75} y1="15" x2={15 + i * 13.75} y2="125" />
+          <line x1="15" y1={15 + i * 13.75} x2="125" y2={15 + i * 13.75} />
+        </g>
+      ))}
+      {spots.map(({ name, cx, cy }) => {
+        const done = !!captured[name]
+        const isNext = name === next
+        return (
+          <g key={name}>
+            <circle cx={cx} cy={cy} r="11"
+              className={done ? 'fill-primary' : isNext
+                ? 'fill-primary/25 stroke-primary' : 'fill-background stroke-border'}
+              strokeWidth="1.5" />
+            <text x={cx} y={cy + 3.5} textAnchor="middle"
+              className={done ? 'fill-primary-foreground' : 'fill-foreground'}
+              style={{ fontSize: 9, fontWeight: 600 }}>
+              {name}
+            </text>
+          </g>
+        )
+      })}
+      {/* home: off the board, diagonally out from a1 */}
+      <circle cx="7" cy="143" r="3.5" className="fill-foreground" />
+      <text x="13" y="146" style={{ fontSize: 8 }} className="fill-muted-foreground">
+        home
+      </text>
+      <path d="M 9 139 L 23 123" className="stroke-muted-foreground"
+        strokeWidth="1" strokeDasharray="2 2" />
+    </svg>
+  )
+}
 
 export function CalibrationCard() {
   const {
@@ -121,6 +171,7 @@ export function CalibrationCard() {
   if (!cal) return null
 
   const allFour = CORNERS.every((corner) => captured[corner.name])
+  const next = CORNERS.find((corner) => !captured[corner.name])
 
   async function apply() {
     if (!allFour) return
@@ -166,14 +217,21 @@ export function CalibrationCard() {
               Set home here
             </Button>
             <p className="text-xs text-muted-foreground">
-              Push the head into the home corner by hand first.
+              Push the head to the end of its travel first.
             </p>
           </div>
           <p className="text-xs text-muted-foreground">
-            The drivers release after a second and a half idle, so it moves
-            freely. Nothing else works until this is done — the firmware
-            refuses every move with <code>E_NOT_HOMED</code> — and it is needed
-            again after each power-up.
+            By hand: the motors let go after a second and a half, so the head
+            pushes freely. Send it as far as it goes in <em>both</em>{' '}
+            directions, until it stops against the frame, and press the button.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            <strong>Home is not a square.</strong> It is the corner of the
+            gantry's travel, off the board completely — roughly 80 mm out from
+            the middle of a1, diagonally. It only tells the board where zero
+            is, so it does not need to be accurate; it needs to be the same
+            place every time, which is why you push it until it stops. Repeat
+            after every power-up. Nothing moves until you do.
           </p>
         </section>
 
@@ -236,11 +294,27 @@ export function CalibrationCard() {
             <span className="text-xs text-muted-foreground">mm</span>
           </div>
 
-          <p className="text-xs text-muted-foreground">
-            Put the magnet dead centre over each corner square by eye, then
-            record it. Work down to the 0.5 mm step for the last millimetre —
-            every square's position is derived from these four points.
-          </p>
+          <div className="flex items-start gap-3 rounded-lg border p-2.5">
+            <CornerMap captured={captured} next={next?.name} />
+            <div className="space-y-1.5 text-xs text-muted-foreground">
+              <p>
+                Drive the magnet to the <strong>middle of each corner
+                square</strong> and record it there. Not the corner of the
+                square, and not the corner of the plate — the centre of the
+                square, where a piece would stand.
+              </p>
+              <p>
+                Start on the big steps, then drop to 0.5 mm to settle the last
+                millimetre. Every square on the board is worked out from these
+                four points, so they are worth getting right.
+              </p>
+              {next && (
+                <p className="font-medium text-foreground">
+                  Next: drive to {next.name} — {next.help}.
+                </p>
+              )}
+            </div>
+          </div>
 
           <div className="grid grid-cols-2 gap-1.5">
             {CORNERS.map(({ name, help }) => {

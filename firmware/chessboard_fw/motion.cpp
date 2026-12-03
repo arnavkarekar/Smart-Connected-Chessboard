@@ -53,19 +53,53 @@ void Motion::unlock() { xSemaphoreGive(mutex_); }
 
 // ----------------------------------------------------------------- geometry
 
+/*
+ * Two frames live here.
+ *
+ *   (u, v)  the motors' own frame, the one the bench sketch measured:
+ *             dA = (dV - dU) * steps/mm,  dB = (-dV - dU) * steps/mm
+ *   (x, y)  the board's frame, the one everything above this file speaks
+ *
+ * COREXY_ROTATE_90 is the quarter turn between them. Forward and inverse are
+ * both written from that one definition, so they cannot disagree: get the
+ * rotation wrong and the head goes the wrong way, but the position it reports
+ * still matches where it actually is.
+ */
+#if COREXY_ROTATE_90
+#define BOARD_TO_MOTOR(x, y, u, v)  do { (u) = -(y); (v) =  (x); } while (0)
+#define MOTOR_TO_BOARD(u, v, x, y)  do { (x) =  (v); (y) = -(u); } while (0)
+#else
+#define BOARD_TO_MOTOR(x, y, u, v)  do { (u) =  (x); (v) =  (y); } while (0)
+#define MOTOR_TO_BOARD(u, v, x, y)  do { (x) =  (u); (y) =  (v); } while (0)
+#endif
+
+/** The motors' frame, from the step counters. */
+static inline void motorFrame(long a, long b, float* u, float* v) {
+  *u = -(float)(a + b) / (2.0f * STEPS_PER_MM);
+  *v = (float)(a - b) / (2.0f * STEPS_PER_MM);
+}
+
 float Motion::curX() {
-  return -(float)(posA_ + posB_) / (2.0f * STEPS_PER_MM);
+  float u, v, x, y;
+  motorFrame(posA_, posB_, &u, &v);
+  MOTOR_TO_BOARD(u, v, x, y);
+  (void)y;
+  return x;
 }
 
 float Motion::curY() {
-  return (float)(posA_ - posB_) / (2.0f * STEPS_PER_MM);
+  float u, v, x, y;
+  motorFrame(posA_, posB_, &u, &v);
+  MOTOR_TO_BOARD(u, v, x, y);
+  (void)x;
+  return y;
 }
 
 void Motion::stepsForTarget(float x, float y, long* ta, long* tb) {
-  // CoreXY, with the sign convention verified on the bench:
-  //   dA = (dY - dX) * steps/mm,  dB = (-dY - dX) * steps/mm
-  *ta = lroundf((y - x) * STEPS_PER_MM);
-  *tb = lroundf((-y - x) * STEPS_PER_MM);
+  float u, v;
+  BOARD_TO_MOTOR(x, y, u, v);
+  *ta = lroundf((v - u) * STEPS_PER_MM);
+  *tb = lroundf((-v - u) * STEPS_PER_MM);
 }
 
 bool Motion::inEnvelope(float x, float y) {
