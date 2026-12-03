@@ -1,0 +1,157 @@
+# How pieces move
+
+## The hard rule
+
+**A carried piece only ever travels along the centre lines of the tiles.** Every
+leg of every route runs from one cell centre to another along a rank, a file, or
+an exact 45° diagonal. The head never drives down the gap between two tiles.
+
+Everything below follows from that.
+
+## Geometry, from your own files
+
+All of it is derived from `Chessboard Laser Engraving/Chessboard.svg` and the
+bench sketches, and all of it lives in `pi/chessboard/config.py` and
+`firmware/chessboard_fw/config.h`.
+
+| | |
+| --- | --- |
+| Square pitch | **40 mm** (SVG: 40 mm rects at x = 62, 102, … 342) |
+| Playing area | 320 × 320 mm at 62…382 mm on a 444 mm plate |
+| a1 centre | **(82, 82) mm** from the home corner |
+| h8 centre | (362, 362) mm |
+| Margin | 62 mm on each side — wider than one square |
+| Steps/mm | 200 × 16 ÷ (20 × 2) = **80** |
+| One square | 3200 microsteps |
+
+Because the margin is wider than a square, the grid extends by exactly **one
+off-board ring** at the same 40 mm pitch. Cell indices run −1…8 and their
+centres sit at 42, 82, 122 … 402 mm. The ring's cells still fall inside the
+plate, so the gantry can reach every one of them.
+
+The ring is used for two things: the **graveyard** (captured pieces) and
+**parking** a piece that is in the way.
+
+## Clearance
+
+A 22 mm piece base on a 40 mm pitch, travelling centre to centre:
+
+* along a rank or file, it passes a neighbouring piece at 40 mm — 18 mm of gap
+* on a diagonal, at 40 / √2 = 28.3 mm — **6.3 mm of gap**
+
+The diagonal is the tight one. `Geometry.clearance_mm()` computes it and the
+dashboard shows it, so if you print fatter bases you will see it go negative
+before you find out the hard way.
+
+## Routing
+
+Path-finding is a Dijkstra search over the 10 × 10 extended grid, where a node is
+a cell and an **edge is a straight slide of any length** in one of the eight
+directions. Cost is distance, plus a penalty per 90° turn so straight wins ties,
+plus a large penalty per occupied cell crossed.
+
+* **A sliding piece** is one leg. Chess rules already guarantee the squares in
+  between are empty, so a rook, bishop or queen move is a single straight run.
+* **A knight** is two legs — `e4 → e5 → f6`. There are two such L-routes and the
+  search takes whichever is clear.
+* **When neither is clear**, the search still returns the cheapest route and
+  reports exactly which pieces are in the way.
+
+Ordinary moves stay on the 64 squares. The margin ring is only opened up for
+journeys that start or end off the board, and for castling. (It *can* route
+ordinary moves around the outside — set `use_margin_for_routing` — but those
+routes are long, slow, and run through where captured pieces sit.)
+
+### Getting out of the way
+
+When a route has blockers, the planner:
+
+1. picks a park cell for each blocker — off-board ring preferred, and only
+   accepted if the route *there* and the route *back* are both completely clear;
+2. carries the blocker there;
+3. re-routes and runs the real move, now unobstructed;
+4. carries each blocker back, last one out first.
+
+`Ng1-f3` from the opening position is the canonical case:
+
+```
+[clear the way]  move Pg2 aside to <8,1>     g2 → h3 → <8,1>
+[move]           Ng1-f3                      g1 → g2 → f3
+[put back]       put P back on g2            <8,1> → h3 → g2
+```
+
+15 segments, ~30 s, 323 mm carried.
+
+The limits are `max_evacuations` (default 3) and a recursion depth of 1 — a
+piece that is clearing the way does not get its own pieces cleared out of the
+way. If a move cannot be made within those, the Pi refuses it and says why
+rather than taking a guess with the motors.
+
+## The special cases
+
+| Move | What the board does |
+| --- | --- |
+| **Capture** | The taken piece goes to a graveyard slot *first*, so the destination is empty when the mover arrives. |
+| **En passant** | Same, but the pawn removed is the one beside the destination, not on it. |
+| **Castling** | **Rook first** (its rank is guaranteed clear), then the king, routed around the rook — through the off-board ring when the second rank is occupied. Neither piece is ever carried over the other. |
+| **Promotion** | The pawn goes to the graveyard and a piece of the right type is brought back from it. If none has been captured there is nothing to bring, so the plan pauses and asks you to place one by hand. |
+
+## Speeds
+
+| | Steps/s | mm/s | When |
+| --- | --- | --- | --- |
+| **carry (1×)** | 1250 | 15.6 | Magnet on. The rate your bench sketch proved. |
+| **travel (5×)** | 6250 | 78.1 | Magnet off, including the retreat after a release. |
+
+The firmware clamps travel to carry whenever the magnet is on, so a mis-tagged
+segment cannot throw a piece off the board.
+
+### Releasing
+
+A `release` segment is: magnet off → settle 150 ms → **retreat at travel speed,
+away from the board centre**. The Pi computes the retreat vector per square: the
+outward direction from the board centre, snapped to one of the eight grid
+directions, one square long, clamped to the envelope. For a1 that is
+(−28.3, −28.3); for e1, (0, −40).
+
+## CoreXY
+
+Verified by hand on the bench and preserved exactly:
+
+```
++Y  forward    A forward,  B backward
+-Y  backward   A backward, B forward
+-X  left       A forward,  B forward
++X  right      A backward, B backward
+```
+
+which is
+
+```
+dA = ( dY - dX) × steps/mm
+dB = (-dY - dX) × steps/mm
+```
+
+and inverts to `X = -(A+B) / 2·steps_per_mm`, `Y = (A-B) / 2·steps_per_mm`.
+
+Moves are interpolated with Bresenham on the two motors: the one with further to
+go steps every tick, the other in proportion. The *cartesian* speed is what gets
+held constant, so the step rate is computed from the head's distance, not the
+motor's. A 45° diagonal therefore needs √2 times the step rate of an axis move —
+at 5× that is about 8840 steps/s, which `MAX_STEP_RATE` (12000) leaves room for.
+Acceleration is the same symmetric trapezoid as your bench sketch:
+312 steps/s → target over 800 steps, and back down.
+
+## Homing
+
+The PCB has `/X_ENDSTOP` (J2.18) and `/Y_ENDSTOP` (J2.10), but the GPIO numbers
+in `config.h` are **inferred** from the DevKitC-1 header order — the one anchor
+is J2.9 = GPIO39, which the magnet net confirms. So `ENABLE_HOMING` ships **off**.
+
+Until you have checked those two pins with a meter, home the board the safe way:
+park the head in the home corner by hand and press **Set origin here** on the
+Board page (or send `set_origin`). It is exactly as accurate as an endstop and
+cannot crash the gantry into a rail.
+
+Note that the bench magnet-reverse mod uses GPIO40, which by that same header
+ordering is J2.8 — unassigned on the PCB, and not either endstop.

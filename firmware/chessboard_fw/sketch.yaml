@@ -1,0 +1,12 @@
+default_fqbn: esp32:esp32:esp32s3
+default_port: /dev/ttyACM0
+
+profiles:
+  esp32s3:
+    fqbn: esp32:esp32:esp32s3
+    platforms:
+      - platform: esp32:esp32
+    libraries:
+      - ArduinoJson (7.2.0)
+
+default_profile: esp32s3

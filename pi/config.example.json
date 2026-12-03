@@ -1,0 +1,27 @@
+{
+  "geometry": {
+    "square_mm": 40.0,
+    "a1_center_x_mm": 82.0,
+    "a1_center_y_mm": 82.0,
+    "piece_diameter_mm": 22.0,
+    "x_max_mm": 444.0,
+    "y_max_mm": 444.0
+  },
+  "motion": {
+    "carry_steps_per_s": 1250.0,
+    "travel_multiplier": 5.0
+  },
+  "board": {
+    "host": "chessboard.local",
+    "port": 3232
+  },
+  "routing": {
+    "strategy": "auto",
+    "max_evacuations": 3
+  },
+  "engine": {
+    "level": 3,
+    "max_seconds": 5.0
+  },
+  "simulate": false
+}
