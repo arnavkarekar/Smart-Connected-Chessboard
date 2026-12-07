@@ -191,6 +191,7 @@ class GameSession:
         level: int | None = None,
         fen: str | None = None,
     ) -> None:
+        self._refuse_if_waiting()
         if self.busy:
             raise MoveRejected("the board is mid-move", code="busy")
         if fen:
@@ -420,6 +421,10 @@ class GameSession:
         finally:
             self.busy = False
             self.pending_prompt = None
+            # Clearing here rather than on the success path alone: a failed
+            # plan is finished with too, and leaving it set made the dashboard
+            # show a dead plan as if the gantry were still following it.
+            self.current_plan = None
 
         self.last_result = result
         if not result.ok:
@@ -445,7 +450,6 @@ class GameSession:
             plan=plan.to_wire(), result=result.to_wire(), by=by,
         )
         self.history.append(record)
-        self.current_plan = None
         self.log("success", "board", f"{san} done ({result.summary})")
         self._publish("move", move=record.to_wire(), state=self.state_wire())
         self._announce_status()
@@ -552,6 +556,15 @@ class GameSession:
     def confirm_prompt(self, confirmed: bool = True) -> None:
         future = self._prompt_future
         if future is None or future.done():
+            if self.pending_prompt is not None:
+                # A prompt with no live waiter cannot be answered, and leaving
+                # it set would lock out every move, undo and new game. Clear it
+                # so the session is usable again.
+                self.pending_prompt = None
+                self._publish("prompt", prompt=None)
+                self.log("warning", "operator",
+                         "cleared a prompt that nothing was waiting on")
+                return
             raise MoveRejected("nothing is waiting to be confirmed", code="no_prompt")
         future.set_result(confirmed)
 
@@ -564,6 +577,7 @@ class GameSession:
         several transfers whose intermediate positions are not legal chess, and
         quietly getting it wrong is worse than saying no.
         """
+        self._refuse_if_waiting()
         async with self._lock:
             if self.busy:
                 raise MoveRejected("the board is mid-move", code="busy")
@@ -594,6 +608,12 @@ class GameSession:
                         f"could not put the pieces back: {result.summary}",
                         code=result.code or "board_failed",
                     )
+
+            if plan is not None:
+                # Also in dry run: the position is about to go back to before
+                # the capture, so the captured piece stands on the board again.
+                # Leaving it in the graveyard too would have it exist twice,
+                # and the planner would route around a ring cell that is free.
                 for step in plan.steps:
                     if step.kind == "spawn" and step.from_cell is not None:
                         self.graveyard.pop(step.from_cell, None)
@@ -646,9 +666,18 @@ class GameSession:
     def resync(self, fen: str | None = None) -> dict[str, Any]:
         """Declare what the pieces actually look like, after a manual fix."""
         from chess_tracker.notation import from_fen
+        self._refuse_if_waiting()
+        if self.busy:
+            raise MoveRejected("the board is mid-move", code="busy")
         if fen:
             self.game = Game(from_fen(fen))
             self.history.clear()
+            # A FEN is the whole truth about where the pieces are. Keeping the
+            # old graveyard would leave the planner believing in ring cells
+            # occupied by pieces the declared position says do not exist, so it
+            # would refuse to park captures there.
+            self.graveyard.clear()
+            self.current_plan = None
             self.log("warning", "session", f"position replaced by hand: {fen}")
         else:
             self.log("info", "session", "position confirmed as-is")

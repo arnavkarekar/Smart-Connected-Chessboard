@@ -183,6 +183,86 @@ async def test_resync_replaces_the_position(fast_cfg):
     await link.stop()
 
 
+async def test_resync_clears_the_graveyard_the_new_position_contradicts(fast_cfg):
+    """A FEN is the whole truth, including what is off the board.
+
+    Keeping the old graveyard left the planner believing ring cells were
+    occupied by pieces the declared position says do not exist, so it would
+    refuse to park a capture there -- and the dashboard would show captured
+    pieces that are back in the box.
+    """
+    session, link, _ = await session_for(fast_cfg)
+    session.reset(white="human", black="human")
+    await session.play("e4")
+    await session.play("d5")
+    await session.play("exd5")
+    assert session.graveyard, "the captured pawn should be on the ring"
+    session.resync("8/8/8/4k3/8/8/8/4K3 w - - 0 1")
+    assert session.graveyard == {}
+    assert session.state_wire()["graveyard"] == []
+    await link.stop()
+
+
+async def test_undo_in_dry_run_takes_the_piece_out_of_the_graveyard(fast_cfg):
+    """Dry run must keep the bookkeeping honest even with no gantry driven.
+
+    The undo plan's spawn step is what records the captured piece coming back,
+    and it was only applied when the plan actually ran. In dry run the piece
+    ended up on the board *and* on the ring, counted twice.
+    """
+    session, link, _ = await session_for(fast_cfg)
+    session.reset(white="human", black="human")
+    await session.play("e4")
+    await session.play("d5")
+    await session.play("exd5")
+    assert len(session.graveyard) == 1
+    session.dry_run = True
+    await session.undo()
+    assert session.graveyard == {}
+    await link.stop()
+
+
+async def test_a_pending_prompt_also_blocks_undo_reset_and_resync(fast_cfg):
+    """Everything that changes the position has to wait for the operator.
+
+    A prompt means the pieces are mid-rearrangement by hand. Taking a move
+    back, starting a new game or redeclaring the position while that is
+    outstanding puts the Pi's idea of the board out of step with the real one.
+    """
+    session, link, _ = await session_for(fast_cfg)
+    session.reset(white="human", black="human")
+    await session.play("e4")
+    session.pending_prompt = "Lift the black pawn off d5, then confirm."
+    for call in (session.undo(),):
+        with pytest.raises(MoveRejected) as caught:
+            await call
+        assert caught.value.code == "awaiting_operator"
+    for fn in (lambda: session.reset(white="human", black="human"),
+               lambda: session.resync("8/8/8/4k3/8/8/8/4K3 w - - 0 1")):
+        with pytest.raises(MoveRejected) as caught:
+            fn()
+        assert caught.value.code == "awaiting_operator"
+    await link.stop()
+
+
+async def test_confirming_a_prompt_nothing_waits_on_clears_it(fast_cfg):
+    """A prompt with no waiter would otherwise lock the session for good.
+
+    If the task that asked is gone -- it timed out, or the link dropped -- the
+    prompt cannot be answered, and every move, undo and new game is refused.
+    Confirming has to be able to clear it.
+    """
+    session, link, _ = await session_for(fast_cfg)
+    session.pending_prompt = "Put a white queen on a8, then confirm."
+    session.confirm_prompt(True)
+    assert session.pending_prompt is None
+    session.reset(white="human", black="human")
+    with pytest.raises(MoveRejected) as caught:
+        session.confirm_prompt(True)
+    assert caught.value.code == "no_prompt"
+    await link.stop()
+
+
 async def test_the_state_snapshot_has_what_the_dashboard_needs(fast_cfg):
     session, link, _ = await session_for(fast_cfg)
     state = session.state_wire()

@@ -66,6 +66,38 @@ def test_an_injected_fault_rejects_the_move_and_keeps_the_position(client):
     assert client.get("/api/state").json()["game"]["fen"] == before
 
 
+def test_a_failed_move_does_not_leave_a_plan_looking_current(client):
+    """A dead plan must not keep showing as the one being run.
+
+    ``current_plan`` is what the dashboard draws as the live route, so a plan
+    the board gave up on has to be cleared alongside ``busy``. Leaving it set
+    showed the failed route over the board indefinitely.
+    """
+    client.post("/api/board/fault", params={"after": 1})
+    assert client.post("/api/game/move", json={"move": "e4"}).status_code == 409
+    state = client.get("/api/state").json()["game"]
+    assert state["busy"] is False
+    assert state["current_plan"] is None
+
+
+def test_an_unknown_api_path_is_a_json_404_not_the_html_shell(client):
+    """The SPA fallback must not answer for /api.
+
+    It is registered for every GET the API did not claim, so without an
+    exemption a mistyped endpoint came back 200 with index.html in it -- a
+    client expecting JSON cannot tell that from a successful call.
+    """
+    response = client.get("/api/does-not-exist")
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/json")
+
+
+def test_getting_a_post_only_endpoint_is_a_405_that_says_which_method(client):
+    response = client.get("/api/game/move")
+    assert response.status_code == 405
+    assert "POST" in response.headers["allow"]
+
+
 def test_the_engine_can_be_asked_for_a_move(client):
     client.post("/api/game/move", json={"move": "e4"})
     body = client.post("/api/game/engine-move").json()

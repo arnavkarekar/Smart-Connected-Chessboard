@@ -198,7 +198,7 @@ dashboard/src/
 ## Tests
 
 ```bash
-cd pi && python -m pytest        # 146 tests
+cd pi && python -m pytest        # 159 tests
 cd dashboard && npm run typecheck
 arduino-cli compile --fqbn esp32:esp32:esp32s3 --warnings all firmware/chessboard_fw
 ```

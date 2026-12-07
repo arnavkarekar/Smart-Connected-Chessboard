@@ -47,6 +47,15 @@ from chessboard.transport import LoopbackTransport, TcpTransport, Transport
 # ------------------------------------------------------------ request bodies
 
 
+def _methods_for(app: FastAPI, path: str) -> set[str]:
+    """Methods the API does accept at ``path``, for a useful 405."""
+    out: set[str] = set()
+    for route in app.routes:
+        if getattr(route, "path", None) == path:
+            out |= set(getattr(route, "methods", None) or ())
+    return out
+
+
 class NewGameBody(BaseModel):
     white: str = Field(default="human", pattern="^(human|engine)$")
     black: str = Field(default="engine", pattern="^(human|engine)$")
@@ -834,6 +843,21 @@ def create_app(config: Config | None = None,
         async def spa(path: str) -> FileResponse:
             # Serve a built asset if it exists, otherwise index.html so the
             # client-side router handles the route.
+            #
+            # Anything under /api belongs to the API, so a miss there is a
+            # genuine 404 and has to say so in JSON. Falling through to the
+            # HTML shell turned every mistyped endpoint and every wrong method
+            # into a 200 whose body was a web page, which a client parsing
+            # JSON cannot tell from success.
+            if path == "api" or path.startswith("api/"):
+                allowed = _methods_for(app, "/" + path) - {"GET", "HEAD"}
+                if allowed:
+                    raise HTTPException(
+                        status_code=405,
+                        detail=f"use {', '.join(sorted(allowed))} for this endpoint",
+                        headers={"Allow": ", ".join(sorted(allowed | {"OPTIONS"}))},
+                    )
+                raise HTTPException(status_code=404, detail="no such endpoint")
             candidate = (dist / path).resolve()
             if path and candidate.is_file() and candidate.is_relative_to(dist):
                 return FileResponse(candidate)
