@@ -40,16 +40,11 @@ there, and the king uses it to castle around its rook.
 ## See it running
 
 <p align="center">
-  <img src="04%20Media/Clips/dashboard-live-view.gif" width="33%" alt="The dashboard's live gantry view: the head travelling square to square, the magnet switching on, the planned route drawn ahead of it">
-  <img src="04%20Media/Clips/dashboard-demo.gif" width="33%" alt="The physical board with the dashboard driving it">
+  <img src="04%20Media/Clips/dashboard-demo.gif" width="34%" alt="The physical board with the dashboard driving it">
 </p>
 
-**Left:** the dashboard's live view of the gantry during a game — the head
-travelling square to square, the magnet chip flipping between `magnet off` and
-`magnet on`, and the route it is about to take drawn ahead of it. The orange
-and teal legs are a blocker being parked and restored, which is how the planner
-gets a piece past another one. **Right:** the physical board, with the
-dashboard beside it.
+The board, with the dashboard driving it from the laptop alongside. It loops
+silently.
 
 The full-length clips, about 25 seconds each, are kept on disk in
 `04 Media/Videos/` and deliberately left out of the repo.
@@ -114,9 +109,7 @@ python -m chessboard.server   # → http://localhost:8000
 
 ### 04 Media
 
-- `Clips/` — the looping GIFs shown above. `dashboard-live-view.gif` is the
-  real UI captured while the virtual gantry played a game; the other two are
-  cut from the videos below.
+- `Clips/` — the looping GIF shown above, cut from the video below.
 - `Screenshots/` — the four dashboard pages, captured from the running app.
 - `Videos/` — the full-length clips they were cut from, 25 seconds each and
   33 MB together, with the audio stripped. **Not in the repo**: they live on
@@ -130,12 +123,3 @@ python -m chessboard.server   # → http://localhost:8000
 
 The diagrams on this page are the ones in the repo; they live with the code they
 document rather than being copied here.
-
-## Not in here
-
-Left in the project folder because they belong to other coursework:
-`3D Scanning/`, `Casting Project/`, `Cricut/`, `Laser engraver Project/`,
-`Certificate/` (laser safety training) and `PCB/` (which now holds only an
-unrelated paper). Note that `Cricut/Chessboard_Bottom_RPS.svg` is **not** a
-chessboard file despite its name — its layers are `1-white-base` and friends, so
-it is one of the sticker cuts.
