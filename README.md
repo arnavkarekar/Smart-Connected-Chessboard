@@ -40,16 +40,31 @@ there, and the king uses it to castle around its rook.
 ## See it running
 
 <p align="center">
-  <img src="04%20Media/Clips/board-demo.gif" width="45%" alt="The gantry and belts moving under the board">
-  <img src="04%20Media/Clips/dashboard-demo.gif" width="45%" alt="A game driven from the dashboard, the gantry following along">
+  <img src="04%20Media/Clips/dashboard-live-view.gif" width="33%" alt="The dashboard's live gantry view: the head travelling square to square, the magnet switching on, the planned route drawn ahead of it">
+  <img src="04%20Media/Clips/dashboard-demo.gif" width="33%" alt="The physical board with the dashboard driving it">
 </p>
 
-Left: the assembled board — printed pieces on the engraved top, belts and
-carriage underneath. Right: the same board being driven from the dashboard.
-Both loop silently.
+**Left:** the dashboard's live view of the gantry during a game — the head
+travelling square to square, the magnet chip flipping between `magnet off` and
+`magnet on`, and the route it is about to take drawn ahead of it. The orange
+and teal legs are a blocker being parked and restored, which is how the planner
+gets a piece past another one. **Right:** the physical board, with the
+dashboard beside it.
 
 The full-length clips, about 25 seconds each, are kept on disk in
 `04 Media/Videos/` and deliberately left out of the repo.
+
+## The dashboard
+
+Four pages, served by the Pi. These are the real thing, running against the
+built-in virtual board.
+
+| | |
+| :-- | :-- |
+| ![The Play page](04%20Media/Screenshots/dashboard-play.jpg) | ![The Board page](04%20Media/Screenshots/dashboard-board.jpg) |
+| **Play** — enter a move by dragging or typing; the engine answers. Caught here mid-carry, with `Moving: Bc5 · 3/4` under the board. | **Board** — the connection, the calibration routine, and the live plan view. The virtual-board switch is what makes it all run with no hardware. |
+| ![The Sandbox page](04%20Media/Screenshots/dashboard-sandbox.jpg) | ![The Settings page](04%20Media/Screenshots/dashboard-settings.jpg) |
+| **Sandbox** — send any piece to any square, no rules and no turns. For testing the mechanism rather than playing. | **Settings** — where the Pi is, how the board looks, and the FEN box for telling the Pi what it is actually looking at after a piece gets knocked over. |
 
 ## What's in this folder
 
@@ -99,8 +114,10 @@ python -m chessboard.server   # → http://localhost:8000
 
 ### 04 Media
 
-- `Clips/` — the two looping GIFs shown above, 5 seconds each, about 2.5 MB.
-  These are what the README uses.
+- `Clips/` — the looping GIFs shown above. `dashboard-live-view.gif` is the
+  real UI captured while the virtual gantry played a game; the other two are
+  cut from the videos below.
+- `Screenshots/` — the four dashboard pages, captured from the running app.
 - `Videos/` — the full-length clips they were cut from, 25 seconds each and
   33 MB together, with the audio stripped. **Not in the repo**: they live on
   disk only, so cloning stays cheap.
