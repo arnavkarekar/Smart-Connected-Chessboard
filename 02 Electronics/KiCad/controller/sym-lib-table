@@ -1,1 +1,0 @@
-(sym_lib_table (lib (name "Controller") (type "KiCad") (uri "${KIPRJMOD}/controller_symbols.kicad_sym") (options "") (descr "Controller exact interface symbols")))
