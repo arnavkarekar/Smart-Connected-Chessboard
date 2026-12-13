@@ -14,6 +14,8 @@ pi/          Python. Rules, path planning, the board link, the API.
 firmware/    ESP32-S3. Steps motors and switches a magnet. Knows no chess.
 ```
 
+![How a move gets from the dashboard to the board](docs/images/architecture.svg)
+
 The board has no piece sensors, so two things follow and the whole design hangs
 off them:
 
@@ -25,6 +27,23 @@ off them:
    endstop all mean the move is rejected and the position stays as it was.
 
 The board physically moves **both sides** — yours and the engine's.
+
+## How pieces are moved
+
+Every piece is carried by a magnet under the board, and every carry runs along
+square centres, never between squares. When something is in the way, the Pi
+moves it aside and puts it back. These routes come straight from
+`pi/chessboard/planner.py`:
+
+| Blocked knight | Capture | Castling |
+| :---: | :---: | :---: |
+| ![Nf3: the g2 pawn steps aside, the knight moves, the pawn goes back](docs/images/route-knight.svg) | ![exd5: the captured pawn goes to the graveyard first](docs/images/route-capture.svg) | ![O-O: rook first, then the king goes around through the off-board ring](docs/images/route-castle.svg) |
+
+The 62 mm margin around the squares is wider than one square, so the software
+treats it as one extra ring of cells. Captured pieces wait there, blockers are
+parked there, and the king uses it to castle around its rook.
+
+![Board geometry: 40 mm squares, a1 as origin, graveyard ring](docs/images/board-geometry.svg)
 
 ## Running it with no hardware
 

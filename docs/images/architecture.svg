@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1190" height="330" viewBox="0 0 1190 330" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect width="1190" height="330" rx="12" fill="#ffffff"/>
+<text x="595.0" y="30" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">How a move gets from your screen to the board</text>
+<text x="595.0" y="50" text-anchor="middle" font-size="12.5" fill="#57606a">Each layer has one job; the game only advances when the board confirms the pieces moved</text>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker></defs>
+<rect x="30" y="80" width="200" height="160" rx="12" fill="#ddf4ff" stroke="#0969da" stroke-width="2"/>
+<text x="130.0" y="110" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">Dashboard</text>
+<text x="130.0" y="130" text-anchor="middle" font-size="12" fill="#57606a">React + Vite, in the browser</text>
+<text x="46" y="162" font-size="13" fill="#1f2328">• Drag or type your move</text>
+<text x="46" y="186" font-size="13" fill="#1f2328">• Live gantry view</text>
+<text x="46" y="210" font-size="13" fill="#1f2328">• Calibration, sandbox, STOP</text>
+<rect x="340" y="80" width="200" height="160" rx="12" fill="#dafbe1" stroke="#1a7f37" stroke-width="2"/>
+<text x="440.0" y="110" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">Raspberry Pi</text>
+<text x="440.0" y="130" text-anchor="middle" font-size="12" fill="#57606a">Python</text>
+<text x="356" y="162" font-size="13" fill="#1f2328">• Chess rules and engine</text>
+<text x="356" y="186" font-size="13" fill="#1f2328">• Path planning (Dijkstra)</text>
+<text x="356" y="210" font-size="13" fill="#1f2328">• HTTP + WebSocket API</text>
+<rect x="650" y="80" width="200" height="160" rx="12" fill="#fff8c5" stroke="#9a6700" stroke-width="2"/>
+<text x="750.0" y="110" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">ESP32-S3</text>
+<text x="750.0" y="130" text-anchor="middle" font-size="12" fill="#57606a">Firmware, knows no chess</text>
+<text x="666" y="162" font-size="13" fill="#1f2328">• Runs move, grab, release</text>
+<text x="666" y="186" font-size="13" fill="#1f2328">• CoreXY stepping, core 1</text>
+<text x="666" y="210" font-size="13" fill="#1f2328">• Safety limits on board</text>
+<rect x="960" y="80" width="200" height="160" rx="12" fill="#fbefff" stroke="#8250df" stroke-width="2"/>
+<text x="1060.0" y="110" text-anchor="middle" font-size="17" font-weight="700" fill="#1f2328">Gantry</text>
+<text x="1060.0" y="130" text-anchor="middle" font-size="12" fill="#57606a">Under the board</text>
+<text x="976" y="162" font-size="13" fill="#1f2328">• Two steppers, CoreXY belts</text>
+<text x="976" y="186" font-size="13" fill="#1f2328">• Electromagnet head</text>
+<text x="976" y="210" font-size="13" fill="#1f2328">• A magnet in every piece</text>
+<line x1="234" y1="150" x2="334" y2="150" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+<text x="285.0" y="140" text-anchor="middle" font-size="11" fill="#57606a">HTTP + WebSocket</text>
+<line x1="544" y1="150" x2="644" y2="150" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+<text x="595.0" y="140" text-anchor="middle" font-size="11" fill="#57606a">TCP</text>
+<text x="595.0" y="170" text-anchor="middle" font-size="11" fill="#57606a">JSON lines, :3232</text>
+<line x1="854" y1="150" x2="954" y2="150" stroke="#57606a" stroke-width="2" marker-end="url(#ar)"/>
+<text x="905.0" y="140" text-anchor="middle" font-size="11" fill="#57606a">Step + magnet</text>
+<path d="M750.0,240 V274 H440.0 V246" fill="none" stroke="#1a7f37" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+<text x="595.0" y="294" text-anchor="middle" font-size="12.5" fill="#1a7f37" font-weight="600">done ok:true  →  only now is the move committed to the game</text>
+</svg>
