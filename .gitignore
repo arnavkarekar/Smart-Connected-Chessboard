@@ -1,8 +1,3 @@
-# Not versioned: CAD, gerbers, laser files and 3D prints are heavy
-# binaries. The files stay on disk; these folders do not appear in the repo.
-02 Electronics/
-03 Fabrication/
-
 # Parked history of the two folders under "Earlier Work" that used to be
 # their own git repos. Their files are tracked here instead; rename a
 # .git.parked back to .git to get that standalone repo working again.

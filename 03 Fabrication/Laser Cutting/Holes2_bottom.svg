@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Bottom half of Holes2.dxf (DXF y = -222 to 0). Units: 1 user unit = 1 mm. Size 444 x 222 mm. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="444mm" height="222mm" viewBox="0 0 444 222" overflow="visible">
+  <g fill="none" stroke="#000000" stroke-width="0.1">
+    <!-- Outline: open along the cut line at the top edge (y = 0) -->
+    <path d="M 444 0 L 444 218 A 4 4 0 0 1 440 222 L 4 222 A 4 4 0 0 1 0 218 L 0 0"/>
+    <!-- Holes, diameter 6.3 mm -->
+    <circle cx="6.5" cy="142.7" r="3.15"/>
+    <circle cx="34.3" cy="142.7" r="3.15"/>
+    <!-- Holes, diameter 4.1 mm -->
+    <circle cx="6.5" cy="215.5" r="2.05"/>
+    <circle cx="34.3" cy="215.5" r="2.05"/>
+    <circle cx="434.4" cy="215.5" r="2.05"/>
+  </g>
+</svg>

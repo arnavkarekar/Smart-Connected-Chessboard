@@ -60,10 +60,6 @@ The full-length clips, about 25 seconds each, are kept on disk in
 04 Media/         photos and videos
 ```
 
-`02` and `03` hold heavy binaries — CAD, gerbers, laser files and 3D prints —
-and are not in the repo. They are described below, but a clone will not
-contain them.
-
 ### 01 Software
 
 | Folder | What it is |
