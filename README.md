@@ -219,10 +219,10 @@ and that no plan ends holding a piece.
 ## Where the numbers came from
 
 Nothing here is invented. Square pitch, origin and margin come from
-`Chessboard Laser Engraving/Chessboard.svg`; the pins come from
-`KICAD Files/controller/controller.kicad_pcb`; the CoreXY direction mapping,
-step rates, microstepping and ramp come from `Chessboard Software/working_code.txt`
-and the sketches in `pcb-software/`. The rules engine is your own
+`03 Fabrication/Laser Cutting/Chessboard.svg`; the pins come from
+`02 Electronics/KiCad/controller/controller.kicad_pcb`; the CoreXY direction mapping,
+step rates, microstepping and ramp come from `01 Software/Earlier Work/Chessboard Software/working_code.txt`
+and the sketches in `01 Software/Earlier Work/pcb-software/`. The rules engine is your own
 `chess_tracker`, copied in unchanged.
 
 The one thing that is inferred rather than read off a file is the two endstop

@@ -16,12 +16,12 @@ number in the software traces back to one of them.
 
 | Source | What I took from it |
 | --- | --- |
-| `Chessboard Laser Engraving/Chessboard.svg` | 8×8 of **40 mm** squares, playing area at 62…382 mm on a 444 mm plate ⇒ a1 centre at **(82, 82) mm**, 62 mm margin on all four sides |
-| `Chessboard Software/working_code.txt` | CoreXY direction mapping (verified on your bench), 200 step/rev × 16 microsteps, 20T pulleys on 2 mm belt ⇒ **80 steps/mm**, 1250 steps/s "1×" rate, 800-step trapezoidal ramp |
-| `pcb-software/magnet_move_test/`, `magnet_toggle/` | Pin assignments: A=14/15, B=16/17, EN=18 (active LOW), magnet AIN1=GPIO39, AIN2=GPIO40 (bench mod) |
-| `KICAD Files/controller/controller.kicad_pcb` | Confirmed those nets, and found `/X_ENDSTOP` (J2.18) and `/Y_ENDSTOP` (J2.10) exist |
-| `Chessboard Software/chess_tracker/` | A complete, tested, zero-dependency chess rules engine (1348 lines) — reused as-is rather than rewritten |
-| `chessboard-cloud-dashboard/` | Your React 19 / Vite / Tailwind 4 / Radix dashboard — its look, UI kit and `DeviceState` shape |
+| `03 Fabrication/Laser Cutting/Chessboard.svg` | 8×8 of **40 mm** squares, playing area at 62…382 mm on a 444 mm plate ⇒ a1 centre at **(82, 82) mm**, 62 mm margin on all four sides |
+| `01 Software/Earlier Work/Chessboard Software/working_code.txt` | CoreXY direction mapping (verified on your bench), 200 step/rev × 16 microsteps, 20T pulleys on 2 mm belt ⇒ **80 steps/mm**, 1250 steps/s "1×" rate, 800-step trapezoidal ramp |
+| `01 Software/Earlier Work/pcb-software/magnet_move_test/`, `magnet_toggle/` | Pin assignments: A=14/15, B=16/17, EN=18 (active LOW), magnet AIN1=GPIO39, AIN2=GPIO40 (bench mod) |
+| `02 Electronics/KiCad/controller/controller.kicad_pcb` | Confirmed those nets, and found `/X_ENDSTOP` (J2.18) and `/Y_ENDSTOP` (J2.10) exist |
+| `01 Software/Earlier Work/Chessboard Software/chess_tracker/` | A complete, tested, zero-dependency chess rules engine (1348 lines) — reused as-is rather than rewritten |
+| `01 Software/Earlier Work/chessboard-cloud-dashboard/` | Your React 19 / Vite / Tailwind 4 / Radix dashboard — its look, UI kit and `DeviceState` shape |
 
 The one useful consequence of the geometry: **62 mm of margin is wider than one
 40 mm square**, so the grid extends by exactly one off-board ring at the same

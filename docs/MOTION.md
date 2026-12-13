@@ -10,7 +10,7 @@ Everything below follows from that.
 
 ## Geometry, from your own files
 
-All of it is derived from `Chessboard Laser Engraving/Chessboard.svg` and the
+All of it is derived from `03 Fabrication/Laser Cutting/Chessboard.svg` and the
 bench sketches, and all of it lives in `pi/chessboard/config.py` and
 `firmware/chessboard_fw/config.h`.
 
