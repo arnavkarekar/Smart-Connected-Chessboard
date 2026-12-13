@@ -1,14 +1,23 @@
-# Python
+# Keep the folders in the tree, but don't version their contents:
+# CAD, gerbers, laser files, 3D prints and scanned forms are heavy
+# binaries. The files stay on disk either way.
+02 Electronics/*
+03 Fabrication/*
+05 Purchasing/*
+!02 Electronics/.gitkeep
+!03 Fabrication/.gitkeep
+!05 Purchasing/.gitkeep
+
+# Parked history of the two folders under "Earlier Work" that used to be
+# their own git repos. Their files are tracked here instead; rename a
+# .git.parked back to .git to get that standalone repo working again.
+.git.parked/
+
+# Caches and build output
 __pycache__/
 *.py[cod]
-.venv/
 .pytest_cache/
-*.egg-info/
-config.json
-
-# Node
+.venv/
 node_modules/
 dist/
-
-# Arduino
-build/
+*.egg-info/

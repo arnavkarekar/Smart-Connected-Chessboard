@@ -1,0 +1,276 @@
+
+#include <Arduino.h>
+
+// ==================================================
+// SMART CHESS BOARD - COREXY MOTOR TEST
+// ESP32-S3 + 2x BTT TMC2209
+// ==================================================
+
+// -------- EASY SETTINGS --------
+
+// Speed relative to the previous 1250 steps/sec test
+// 1.0 = previous speed
+// 2.0 = twice as fast
+// 3.0 = three times as fast
+// 0.5 = half as fast
+const float SPEED_MULTIPLIER = 3.0f;
+
+// Distance per command, in millimeters
+const float DISTANCE_MM = 50.0f;
+
+// Motor direction adjustments
+const bool INVERT_A = false;
+const bool INVERT_B = false;
+
+// -------- PIN CONNECTIONS --------
+
+// Motor A (X-labeled driver)
+const int A_STEP = 14;
+const int A_DIR  = 15;
+
+// Motor B (Y-labeled driver)
+const int B_STEP = 16;
+const int B_DIR  = 17;
+
+// Shared active-LOW enable
+const int DRV_EN = 18;
+
+// Electromagnet controls
+const int MAG_AIN1 = 39;
+const int MAG_AIN2 = 40;
+
+// -------- HARDWARE SETTINGS --------
+
+// Verify these match your assembled hardware
+const int MOTOR_STEPS_REV = 200;
+const int MICROSTEPS = 16;
+const int PULLEY_TEETH = 20;
+const float BELT_PITCH_MM = 2.0f;
+
+// -------- MOTION CALCULATIONS --------
+
+// Previous speed: 400us HIGH + 400us LOW
+const float BASE_HALF_PERIOD_US = 400.0f;
+
+// Adjustable step timing
+const int RUN_HALF_PERIOD_US =
+  (int)(BASE_HALF_PERIOD_US / SPEED_MULTIPLIER + 0.5f);
+
+// Initial slow speed for acceleration
+const int START_HALF_PERIOD_US = 1600;
+
+// Acceleration/deceleration distance
+const int RAMP_STEPS = 800;
+
+// Microsteps per millimeter
+const float STEPS_PER_MM =
+  (float)(MOTOR_STEPS_REV * MICROSTEPS) /
+  (PULLEY_TEETH * BELT_PITCH_MM);
+
+// Pulses for requested distance
+const int MOVE_STEPS =
+  (int)(DISTANCE_MM * STEPS_PER_MM + 0.5f);
+
+// -------- SAFETY FUNCTIONS --------
+
+void magnetOff() {
+  digitalWrite(MAG_AIN1, LOW);
+  digitalWrite(MAG_AIN2, LOW);
+}
+
+void motorsOff() {
+  digitalWrite(DRV_EN, HIGH);
+  digitalWrite(A_STEP, LOW);
+  digitalWrite(B_STEP, LOW);
+}
+
+void setDirections(bool aForward, bool bForward) {
+  digitalWrite(
+    A_DIR,
+    (aForward ^ INVERT_A) ? HIGH : LOW
+  );
+
+  digitalWrite(
+    B_DIR,
+    (bForward ^ INVERT_B) ? HIGH : LOW
+  );
+}
+
+// -------- MOTOR MOVEMENT --------
+
+void moveCoreXY(bool aForward,
+                bool bForward,
+                int steps) {
+
+  magnetOff();
+
+  setDirections(aForward, bForward);
+  delayMicroseconds(20);
+
+  // Enable both drivers
+  digitalWrite(DRV_EN, LOW);
+  delay(20);
+
+  for (int i = 0; i < steps; i++) {
+
+    // Acceleration and deceleration
+    int rampPosition = min(i, steps - 1 - i);
+    int ramp = min(rampPosition, RAMP_STEPS);
+
+    int halfPeriod =
+      START_HALF_PERIOD_US -
+      (long)(START_HALF_PERIOD_US -
+      RUN_HALF_PERIOD_US) *
+      ramp / RAMP_STEPS;
+
+    // STEP pulse to both motors
+    digitalWrite(A_STEP, HIGH);
+    digitalWrite(B_STEP, HIGH);
+
+    delayMicroseconds(halfPeriod);
+
+    digitalWrite(A_STEP, LOW);
+    digitalWrite(B_STEP, LOW);
+
+    delayMicroseconds(halfPeriod);
+  }
+
+  motorsOff();
+  magnetOff();
+}
+
+// -------- CARTESIAN MOVEMENTS --------
+
+// Forward and backward are unchanged.
+
+void forward() {
+  Serial.println("FORWARD +Y: 50mm");
+  moveCoreXY(true, false, MOVE_STEPS);
+}
+
+void backward() {
+  Serial.println("BACKWARD -Y: 50mm");
+  moveCoreXY(false, true, MOVE_STEPS);
+}
+
+// Left and right corrected!
+
+void left() {
+  Serial.println("LEFT -X: 50mm");
+  moveCoreXY(true, true, MOVE_STEPS);
+}
+
+void right() {
+  Serial.println("RIGHT +X: 50mm");
+  moveCoreXY(false, false, MOVE_STEPS);
+}
+
+// -------- STARTUP --------
+
+void setup() {
+
+  // Keep electromagnet OFF
+  digitalWrite(MAG_AIN1, LOW);
+  digitalWrite(MAG_AIN2, LOW);
+
+  pinMode(MAG_AIN1, OUTPUT);
+  pinMode(MAG_AIN2, OUTPUT);
+
+  magnetOff();
+
+  // Disable motor drivers at startup
+  digitalWrite(DRV_EN, HIGH);
+  pinMode(DRV_EN, OUTPUT);
+
+  digitalWrite(A_STEP, LOW);
+  digitalWrite(B_STEP, LOW);
+  digitalWrite(A_DIR, LOW);
+  digitalWrite(B_DIR, LOW);
+
+  pinMode(A_STEP, OUTPUT);
+  pinMode(B_STEP, OUTPUT);
+  pinMode(A_DIR, OUTPUT);
+  pinMode(B_DIR, OUTPUT);
+
+  motorsOff();
+
+  Serial.begin(115200);
+  delay(1000);
+
+  Serial.println();
+  Serial.println("================================");
+  Serial.println("SMART CHESS BOARD - COREXY TEST");
+  Serial.println("================================");
+
+  Serial.println("Electromagnet OFF");
+
+  Serial.print("Speed multiplier: ");
+  Serial.println(SPEED_MULTIPLIER);
+
+  Serial.print("Distance per move: ");
+  Serial.print(DISTANCE_MM);
+  Serial.println(" mm");
+
+  Serial.print("STEP pulses per motor: ");
+  Serial.println(MOVE_STEPS);
+
+  Serial.println();
+  Serial.println("CONTROLS:");
+  Serial.println("w = Forward");
+  Serial.println("s = Backward");
+  Serial.println("a = Left");
+  Serial.println("d = Right");
+  Serial.println("o = Disable motors");
+  Serial.println();
+  Serial.println("Ready!");
+}
+
+// -------- MAIN LOOP --------
+
+void loop() {
+
+  magnetOff();
+
+  if (Serial.available() > 0) {
+
+    char command = Serial.read();
+
+    switch (command) {
+
+      case 'w':
+      case 'W':
+        forward();
+        break;
+
+      case 's':
+      case 'S':
+        backward();
+        break;
+
+      case 'a':
+      case 'A':
+        left();
+        break;
+
+      case 'd':
+      case 'D':
+        right();
+        break;
+
+      case 'o':
+      case 'O':
+        motorsOff();
+        magnetOff();
+        Serial.println("Motors OFF");
+        break;
+
+      case '\n':
+      case '\r':
+        break;
+
+      default:
+        Serial.println("Unknown command");
+        break;
+    }
+  }
+}
