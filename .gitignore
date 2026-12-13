@@ -1,9 +1,7 @@
-# Not versioned: CAD, gerbers, laser files, 3D prints and scanned forms
-# are heavy binaries. The files stay on disk; these folders simply do not
-# appear in the repo.
+# Not versioned: CAD, gerbers, laser files and 3D prints are heavy
+# binaries. The files stay on disk; these folders do not appear in the repo.
 02 Electronics/
 03 Fabrication/
-05 Purchasing/
 
 # Parked history of the two folders under "Earlier Work" that used to be
 # their own git repos. Their files are tracked here instead; rename a

@@ -58,12 +58,11 @@ The full-length clips, about 25 seconds each, are kept on disk in
 02 Electronics/   the boards
 03 Fabrication/   the things that get cut and printed
 04 Media/         photos and videos
-05 Purchasing/    requisition forms
 ```
 
-`02`, `03` and `05` hold heavy binaries — CAD, gerbers, laser files, 3D prints
-and scanned forms — and are not in the repo. They are described below, but a
-clone will not contain them.
+`02` and `03` hold heavy binaries — CAD, gerbers, laser files and 3D prints —
+and are not in the repo. They are described below, but a clone will not
+contain them.
 
 ### 01 Software
 
@@ -118,12 +117,6 @@ python -m chessboard.server   # → http://localhost:8000
 
 The diagrams on this page are the ones in the repo; they live with the code they
 document rather than being copied here.
-
-### 05 Purchasing
-
-Requisition forms: N35 and N42 12 × 3 mm magnets (one under every piece), LDO
-NEMA17 steppers (the belt system that moves the electromagnet), LM10UU linear
-bearings, 1/8" acrylic, M3 and M5 screws, plus a blank form.
 
 ## Not in here
 
