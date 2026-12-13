@@ -1,12 +1,9 @@
-# Keep the folders in the tree, but don't version their contents:
-# CAD, gerbers, laser files, 3D prints and scanned forms are heavy
-# binaries. The files stay on disk either way.
-02 Electronics/*
-03 Fabrication/*
-05 Purchasing/*
-!02 Electronics/.gitkeep
-!03 Fabrication/.gitkeep
-!05 Purchasing/.gitkeep
+# Not versioned: CAD, gerbers, laser files, 3D prints and scanned forms
+# are heavy binaries. The files stay on disk; these folders simply do not
+# appear in the repo.
+02 Electronics/
+03 Fabrication/
+05 Purchasing/
 
 # Parked history of the two folders under "Earlier Work" that used to be
 # their own git repos. Their files are tracked here instead; rename a

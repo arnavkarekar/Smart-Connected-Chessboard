@@ -61,6 +61,10 @@ The full-length clips, about 25 seconds each, are kept on disk in
 05 Purchasing/    requisition forms
 ```
 
+`02`, `03` and `05` hold heavy binaries — CAD, gerbers, laser files, 3D prints
+and scanned forms — and are not in the repo. They are described below, but a
+clone will not contain them.
+
 ### 01 Software
 
 | Folder | What it is |
