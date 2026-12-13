@@ -39,18 +39,17 @@ there, and the king uses it to castle around its rook.
 
 ## See it running
 
-Two clips, about 25 seconds each. Click a frame to open the video — both are
-silent.
-
 <p align="center">
-  <a href="04%20Media/Videos/board-demo-gantry-and-pieces.MOV"><img src="04%20Media/Photos/board-and-gantry.jpg" width="47%" alt="Play: the board and gantry"></a>
-  <a href="04%20Media/Videos/dashboard-demo-playing-a-game.mov"><img src="04%20Media/Photos/dashboard-ui.jpg" width="47%" alt="Play: a game being played from the dashboard"></a>
+  <img src="04%20Media/Clips/board-demo.gif" width="45%" alt="The gantry and belts moving under the board">
+  <img src="04%20Media/Clips/dashboard-demo.gif" width="45%" alt="A game driven from the dashboard, the gantry following along">
 </p>
 
-| Clip | What it shows |
-| --- | --- |
-| [`board-demo-gantry-and-pieces.MOV`](04%20Media/Videos/board-demo-gantry-and-pieces.MOV) | The assembled board — printed pieces on the engraved top, belts and carriage underneath |
-| [`dashboard-demo-playing-a-game.mov`](04%20Media/Videos/dashboard-demo-playing-a-game.mov) | A game driven from the dashboard, the gantry following along |
+Left: the assembled board — printed pieces on the engraved top, belts and
+carriage underneath. Right: the same board being driven from the dashboard.
+Both loop silently.
+
+The full-length clips, about 25 seconds each, are kept on disk in
+`04 Media/Videos/` and deliberately left out of the repo.
 
 ## What's in this folder
 
@@ -101,9 +100,13 @@ python -m chessboard.server   # → http://localhost:8000
 
 ### 04 Media
 
+- `Clips/` — the two looping GIFs shown above, 5 seconds each, about 2.5 MB.
+  These are what the README uses.
+- `Videos/` — the full-length clips they were cut from, 25 seconds each and
+  33 MB together, with the audio stripped. **Not in the repo**: they live on
+  disk only, so cloning stays cheap.
 - `Photos/` — three stills: the board and gantry, the board beside the running
-  dashboard, and the dashboard itself. Pulled from the clips above.
-- `Videos/` — the two clips above. Both have had their audio stripped.
+  dashboard, and the dashboard itself.
 - `README Diagrams/` — the archive the diagrams arrived in. Its contents are
   now unpacked and tracked in the repo at
   `01 Software/Final Chessboard Software/docs/images/`, so this folder is just

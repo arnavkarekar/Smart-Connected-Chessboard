@@ -21,3 +21,7 @@ __pycache__/
 node_modules/
 dist/
 *.egg-info/
+
+# Full-resolution demo clips: kept on disk, too heavy for the repo.
+# The README uses the short GIFs in "04 Media/Clips/" instead.
+04 Media/Videos/
